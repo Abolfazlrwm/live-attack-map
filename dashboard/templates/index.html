@@ -68,6 +68,17 @@ const events = [];
 const activeLines = [];
 const MAX_LINES = 40;
 
+// The server replays the recent-history buffer on every (re)connect, so the
+// client keys events and drops anything it has already counted once.
+const seen = new Set();
+function eventKey(rec) {
+  return [rec.timestamp, rec.src_ip, rec.src_port, rec.username].join('|');
+}
+function remember(key) {
+  seen.add(key);
+  if (seen.size > 2000) seen.delete(seen.values().next().value);
+}
+
 const targetMarker = L.circleMarker(TARGET, {
   radius: 10, color: '#22d3ee', fillColor: '#22d3ee', fillOpacity: 0.25, weight: 2
 }).addTo(map);
@@ -187,6 +198,9 @@ async function boot() {
   await loadConfig();
   const socket = io();
   socket.on('attack', rec => {
+    const key = eventKey(rec);
+    if (seen.has(key)) return;
+    remember(key);
     events.push(rec);
     if (events.length > 500) events.shift();
     animateAttack(rec);
