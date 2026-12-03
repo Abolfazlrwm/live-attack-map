@@ -1,4 +1,4 @@
-# 🗺️ Live Attack Map
+# Live Attack Map
 
 <p align="center"><img src="assets/banner.png" alt="live attack map banner" width="100%"></p>
 
@@ -7,9 +7,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED.svg)](docker-compose.yml)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 <p align="center"><img src="assets/demo.gif" alt="live attack map demo" width="100%"></p>
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 > A fake SSH honeypot that logs **real** brute-force attempts from the internet
 > and streams them to a **real-time animated world map** dashboard.
@@ -21,21 +21,24 @@
 **Don't want to deploy anything? [▶ Watch the running demo right now](https://live-attack-map-demo.onrender.com)**
 (free Render instance, seeded traffic — it sleeps when idle, first load wakes it in ~30s).
 
-Or deploy your own copy: (seeded synthetic attack traffic) to
-Render's free plan via the included [`render.yaml`](render.yaml) blueprint —
-the map is alive about a minute after you click. The SSH honeypot itself needs
-a raw TCP port, so run it on any VPS with `docker compose up` and point
-`LOG_PATH` at the dashboard to watch **real** attacks instead of seeded ones.
+Or roll your own demo: the included [`render.yaml`](render.yaml) blueprint deploys
+the dashboard with seeded synthetic traffic to Render's free plan, and the map is
+alive about a minute after you click. The SSH honeypot itself needs a raw TCP
+port, which free web plans don't expose — run it on any VPS with
+`docker compose up` and point `LOG_PATH` at the dashboard to watch **real**
+attacks instead of seeded ones.
 
 ## ✨ Features
 
 - **Real SSH handshake** — speaks the genuine SSH protocol (paramiko), so real
   scanners and botnets treat it like any other server
 - **Credential harvesting** — every username/password attempt is captured to a JSON log
-- **Live geolocation** — attacker IPs mapped to countries (ip-api, cached)
+- **Live geolocation** — attacker IPs mapped to countries over HTTPS (ipwho.is, cached 24h; private and reserved ranges never leave the host)
 - **Real-time dashboard** — WebSocket streaming with animated attack lines
-- **Statistics panel** — top countries, usernames, passwords, attacks per minute
+- **Timeline chart** — attacks per minute over the last 30 minutes
+- **Statistics panel** — top countries, usernames, passwords, unique IPs
 - **Demo mode** — seed realistic traffic instantly for testing and screenshots
+- **Optional monitoring stack** — Loki, Grafana, Prometheus and Promtail, one command away
 - **One-command deploy** — `docker compose up`
 
 ## 🏗️ Architecture
@@ -94,7 +97,7 @@ Then open **http://localhost:8080** — the map fills with animated attacks from
 pip install pytest ruff && ruff check . && pytest -v
 ```
 
-Expected result: `25 passed` ✅
+Expected result: everything green — `30 passed` at the time of writing.
 
 ## ⚙️ Configuration
 
@@ -115,33 +118,75 @@ Set these as environment variables:
 | `SEED_COUNT`   | `60`                 | Number of demo attacks      |
 | `LOG_LEVEL`    | `INFO`               | Python logging level        |
 
-The dashboard exposes `/healthz` for container health checks and `/api/config`
-for the map target. `python -m dashboard.app` starts the HTTP/WebSocket server;
-it does not return immediately.
-
 Example:
 
 ```bash
 TARGET_LAT=48.8566 TARGET_LON=2.3522 TARGET_LABEL=Paris python -m dashboard.app
 ```
 
+## 🌐 HTTP API and data format
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /` | Dashboard UI |
+| `GET /healthz` | Liveness probe — status, version, uptime, buffered events |
+| `GET /api/config` | Map target marker (`lat`, `lon`, `label`) and `MAX_RECENT` |
+| `GET /api/attacks?limit=N` | Last N buffered events, capped at `MAX_RECENT` |
+| `GET /api/timeline?minutes=M` | Attacks bucketed per minute, `M` between 1 and 1440 |
+
+Socket.IO: every new attempt is broadcast on the `attack` event, and the
+recent history is replayed to each client on connect (the client de-duplicates
+replays, so a reconnect never inflates the counters).
+
+Every attempt is one JSON line in the shared log:
+
+```json
+{
+  "timestamp": "2026-11-20T17:42:10.512000+00:00",
+  "src_ip": "203.0.113.7",
+  "src_port": 51234,
+  "username": "admin",
+  "password": "123456",
+  "success": false
+}
+```
+
+The dashboard enriches each record in memory with `country`, `country_code`,
+`city`, `lat`, `lon`, `asn` and `org` — the log file itself stays untouched.
+
+## 📈 Optional monitoring stack
+
+```bash
+docker compose -f docker-compose.monitoring.yml up -d
+```
+
+Grafana runs on **http://localhost:3000** (default `admin` / `change-me` — set
+your own password before exposing it). Promtail ships the JSONL attack log into
+Loki, and Prometheus scrapes node metrics via node-exporter. The main
+`docker compose up` stack is unaffected; the two can run side by side.
+
 ## 📁 Project Structure
 
 ```text
 live-attack-map/
-├── .github/workflows/ci.yml   # CI: lint + tests (GitHub Actions)
-├── honeypot/                  # Fake SSH server (paramiko)
+├── .github/
+│   ├── workflows/ci.yml        # CI: lint + tests on Python 3.10-3.12
+│   └── workflows/release.yml   # tag a vX.Y.Z release → build + GitHub Release
+├── honeypot/                   # Fake SSH server (paramiko)
 │   └── server.py
-├── dashboard/                 # Flask + SocketIO backend
-│   ├── app.py                 # Web server + WebSocket streaming
-│   ├── geo.py                 # IP geolocation (ip-api, cached)
-│   ├── tailer.py              # Partial-line and rotation-safe JSONL follower
-│   └── templates/index.html   # Leaflet map + stats panel
+├── dashboard/                  # Flask + SocketIO backend
+│   ├── app.py                  # Web server + WebSocket streaming
+│   ├── geo.py                  # IP geolocation (ipwho.is over HTTPS, cached)
+│   ├── tailer.py               # Partial-line and rotation-safe JSONL follower
+│   └── templates/index.html    # Leaflet map + stats panel
 ├── tools/
-│   └── seed.py                # Demo attack generator
-├── tests/                     # pytest suite
+│   └── seed.py                 # Demo attack generator
+├── tests/                      # pytest suite
+├── monitoring/                 # Config for the optional Loki/Grafana/Prometheus stack
 ├── Dockerfile
 ├── docker-compose.yml
+├── docker-compose.monitoring.yml
+├── render.yaml                 # One-click Render blueprint (demo mode)
 ├── Makefile
 └── pyproject.toml
 ```
@@ -150,9 +195,10 @@ live-attack-map/
 
 - **Python 3.10+** — Flask, Flask-SocketIO, Paramiko, Requests
 - **Leaflet.js** — interactive dark world map
+- **Chart.js** — attacks-per-minute timeline
 - **WebSocket (Socket.IO)** — real-time event streaming
 - **Docker & docker-compose** — containerized deployment
-- **GitHub Actions** — automated lint + test pipeline
+- **GitHub Actions** — CI on every push/PR, tagged releases built automatically
 
 ## ⚠️ Responsible Use
 
@@ -160,11 +206,11 @@ This is a defensive security / threat intelligence tool. Run it only on infrastr
 
 ## 🗺️ Roadmap
 
+- [x] Attack timeline chart (shipped in 2.0.0)
 - [ ] Telegram / email alerting on new attacks
 - [ ] CSV / JSON export of attack data
 - [ ] Additional fake services (HTTP, FTP, Telnet)
 - [ ] Attack origin heatmap (time-of-day analysis)
-- [ ] Login attempt timeline chart
 
 ## 🤝 Contributing
 
