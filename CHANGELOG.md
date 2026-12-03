@@ -4,6 +4,38 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-03
+
+### Fixed
+- The CI branch filter has been malformed since the workflow was introduced
+  (`ain]` instead of `[main]`), so pushes to main never ran CI and the badge
+  said nothing about the state of the branch.
+- The browser no longer double-counts the replayed history buffer after a
+  Socket.IO reconnect; replays are de-duplicated client-side.
+- Demo seeding only produces globally routable source IPs, so demo traffic no
+  longer lands in the "Private / reserved" bucket on the map.
+- The geolocation provider now receives the real package version in its
+  User-Agent instead of a hardcoded `1.x`.
+- Version metadata lives in one place (`dashboard/__init__.py`); the packaged
+  distribution, `/healthz` and the changelog stay in sync.
+
+### Added
+- Release pipeline: pushing a `vX.Y.Z` tag builds the sdist/wheel and publishes
+  a GitHub Release with the matching changelog section.
+- Responsive dashboard layout below 820px (the panel stacks under the map),
+  an inline SVG favicon, and an explicit `(empty)` row for blank password
+  attempts.
+- CI runs the suite on Python 3.10, 3.11 and 3.12 with pip caching.
+- Complete packaging metadata (license, authors, keywords, project URLs) and a
+  `serve` extra for gunicorn.
+
+## [2.0.0] - 2026-11-20
+
+### Added
+- Attacks-per-minute timeline chart (Chart.js) backed by `GET /api/timeline`.
+- Optional monitoring stack: Loki, Grafana, Prometheus and Promtail via
+  `docker-compose.monitoring.yml`.
+
 ## [1.0.1] - 2026-10-30
 
 ### Fixed

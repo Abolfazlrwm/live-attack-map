@@ -1,8 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "live-attack-map"
-version = "1.0.1"
 description = "A live attack map: fake SSH honeypot + real-time dashboard"
 requires-python = ">=3.10"
+dynamic = ["version"]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Abolfazl Ranjbaran", email = "ranjbaran.ar85@gmail.com" }]
+readme = "README.md"
+keywords = ["honeypot", "attack-map", "threat-intelligence", "ssh", "security", "dashboard", "flask"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: System :: Monitoring",
+]
 dependencies = [
     "flask>=3.0",
     "flask-socketio>=5.3",
@@ -12,6 +32,16 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.4"]
+serve = ["gunicorn>=27.0.1"]
+
+[project.urls]
+Homepage = "https://github.com/Abolfazlrwm/live-attack-map"
+Repository = "https://github.com/Abolfazlrwm/live-attack-map"
+Issues = "https://github.com/Abolfazlrwm/live-attack-map/issues"
+Changelog = "https://github.com/Abolfazlrwm/live-attack-map/blob/main/CHANGELOG.md"
+
+[tool.setuptools.dynamic]
+version = { attr = "dashboard.__version__" }
 
 [tool.ruff]
 line-length = 100
@@ -20,5 +50,6 @@ target-version = "py310"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
 [tool.setuptools.packages.find]
 include = ["dashboard*", "honeypot*"]

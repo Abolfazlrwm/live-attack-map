@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from dashboard import __version__
 from dashboard import app as app_module
 from dashboard.app import app, socketio
 from dashboard.geo import UNKNOWN
@@ -35,7 +36,7 @@ def test_healthz():
     assert resp.status_code == 200
     payload = resp.get_json()
     assert payload["status"] == "ok"
-    assert payload["version"] == "1.0.1"
+    assert payload["version"] == __version__
 
 
 def test_config_serves_target():
