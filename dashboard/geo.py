@@ -17,6 +17,8 @@ import time
 
 import requests
 
+from . import __version__
+
 API_URL = "https://ipwho.is/{ip}"
 CACHE_TTL_SECONDS = 24 * 60 * 60
 CACHE_MAX_ENTRIES = 10_000
@@ -88,7 +90,7 @@ def geolocate(ip: str, timeout: float = 2.0) -> dict[str, object]:
         response = requests.get(
             API_URL.format(ip=ip),
             timeout=timeout,
-            headers={"User-Agent": "live-attack-map/1.x"},
+            headers={"User-Agent": f"live-attack-map/{__version__}"},
         )
         response.raise_for_status()
         data = response.json()
