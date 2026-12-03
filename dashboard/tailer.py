@@ -15,13 +15,20 @@ class LogTailer:
 
     Args:
         path: File to follow.
-        start_at_end: Skip existing content on the first poll. This is the
-            normal live-tail behaviour; tests can disable it to read fixtures.
+        start_at_end: Skip existing content on the first poll **when the file
+            already exists**. This is the normal live-tail behaviour; tests can
+            disable it to read fixtures. A log that only appears after the
+            tailer started (fresh deploys where the honeypot and dashboard
+            boot together) is read from its beginning so early attacks are
+            never dropped.
     """
 
     def __init__(self, path: Path, *, start_at_end: bool = True) -> None:
         self.path = Path(path)
         self.start_at_end = start_at_end
+        # Content that lands between "tailer started" and "file first seen"
+        # is new data for us, not history to skip.
+        self._skip_existing = bool(start_at_end and self.path.exists())
         self._offset = 0
         self._buffer = b""
         self._identity: tuple[int, int] | None = None
@@ -61,7 +68,7 @@ class LogTailer:
         size = self.path.stat().st_size
 
         if not self._initialized:
-            self._reset(at_end=self.start_at_end)
+            self._reset(at_end=self._skip_existing)
             identity = self._identity
             size = self.path.stat().st_size
         if identity != self._identity or size < self._offset:

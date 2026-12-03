@@ -57,3 +57,13 @@ def test_tailer_start_at_end_skips_existing(tmp_path):
     with path.open("a", encoding="utf-8") as handle:
         handle.write('{"new": true}\n')
     assert [json.loads(line) for line in tailer.read_new_lines()] == [{"new": True}]
+
+
+def test_tailer_reads_file_that_appears_after_start(tmp_path):
+    # Fresh deploys start the honeypot and dashboard together: when the log
+    # shows up afterwards, its first records are new events, not history.
+    path = tmp_path / "attacks.jsonl"
+    tailer = LogTailer(path, start_at_end=True)
+    assert tailer.read_new_lines() == []
+    path.write_text('{"n": 1}\n{"n": 2}\n', encoding="utf-8")
+    assert [json.loads(line)["n"] for line in tailer.read_new_lines()] == [1, 2]

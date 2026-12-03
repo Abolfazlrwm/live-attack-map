@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - The CI branch filter has been malformed since the workflow was introduced
   (`ain]` instead of `[main]`), so pushes to main never ran CI and the badge
   said nothing about the state of the branch.
+- The log tailer no longer drops the first records of a log that appears after
+  the dashboard started (fresh deploys boot the honeypot and dashboard together;
+  its first poll used to jump past everything the file already contained).
 - The browser no longer double-counts the replayed history buffer after a
   Socket.IO reconnect; replays are de-duplicated client-side.
 - Demo seeding only produces globally routable source IPs, so demo traffic no
