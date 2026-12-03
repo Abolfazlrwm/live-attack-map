@@ -7,6 +7,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import random
 from datetime import datetime, timezone
@@ -36,8 +37,18 @@ PASSWORDS = [
 DEFAULT_LOG = Path("logs/attacks.jsonl")
 
 
-def random_ip() -> str:
-    return ".".join(str(random.randint(1, 223)) for _ in range(4))
+def random_ip(rng: random.Random | None = None) -> str:
+    """Return a source IP that looks like real internet traffic.
+
+    A naive random octet draw lands in loopback, private, or CGNAT ranges
+    every few records, and the dashboard would then label those demo rows
+    "Private / reserved" instead of plotting them. Draw and filter instead.
+    """
+    rng = rng or random
+    while True:
+        ip = f"{rng.randint(1, 223)}.{rng.randint(0, 255)}.{rng.randint(0, 255)}.{rng.randint(1, 254)}"
+        if ipaddress.ip_address(ip).is_global:
+            return ip
 
 
 def make_attack(rng: random.Random | None = None) -> dict:
@@ -45,7 +56,7 @@ def make_attack(rng: random.Random | None = None) -> dict:
     city = rng.choice(CITIES)
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "src_ip": random_ip(),
+        "src_ip": random_ip(rng),
         "src_port": rng.randint(1024, 65535),
         "username": rng.choice(USERNAMES),
         "password": rng.choice(PASSWORDS),
