@@ -1,7 +1,7 @@
 """Generate demo attack events for local testing, screenshots, and Docker demos.
 
 Usage:
-    python tools/seed.py --count 50
+    python tools/seed.py --count 50 --spread 30
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import argparse
 import ipaddress
 import json
 import random
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 CITIES = [
@@ -70,22 +70,33 @@ def make_attack(rng: random.Random | None = None) -> dict:
     }
 
 
-def seed_attacks(count: int = 60, log_path: Path = DEFAULT_LOG) -> int:
-    """Append demo records and return the number written."""
+def seed_attacks(count: int = 60, log_path: Path = DEFAULT_LOG, spread_minutes: int = 0) -> int:
+    """Append demo records and return the number written.
+
+    With ``spread_minutes`` > 0, timestamps are scattered over the most recent
+    window instead of all landing on "now", so the per-minute timeline chart
+    shows a believable distribution right after a demo instance boots.
+    """
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    now = datetime.now(timezone.utc)
     with log_path.open("a", encoding="utf-8") as handle:
         for _ in range(max(0, count)):
-            handle.write(json.dumps(make_attack(), ensure_ascii=False) + "\n")
+            record = make_attack()
+            if spread_minutes > 0:
+                offset = timedelta(seconds=random.uniform(0, spread_minutes * 60))
+                record["timestamp"] = (now - offset).isoformat()
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
     return max(0, count)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Seed demo attacks")
     parser.add_argument("--count", type=int, default=60)
+    parser.add_argument("--spread", type=int, default=30, help="scatter timestamps over the last N minutes (0 = now)")
     parser.add_argument("--log", type=Path, default=DEFAULT_LOG)
     args = parser.parse_args()
-    written = seed_attacks(args.count, args.log)
+    written = seed_attacks(args.count, args.log, spread_minutes=args.spread)
     print(f"[*] Seeded {written} demo attacks -> {args.log}")
 
 

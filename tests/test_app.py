@@ -127,3 +127,18 @@ def test_queue_record_defers_public_lookup(monkeypatch):
     assert app_module._geo_queue.qsize() == 1
     with app_module._recent_lock:
         assert len(app_module._recent) == 0
+
+
+def test_next_demo_record_is_a_synthetic_attack():
+    record = app_module._next_demo_record()
+    assert record["demo"] is True
+    assert record["lat"] is not None
+    assert record["lon"] is not None
+    assert record["src_ip"]
+
+
+def test_demo_mode_flag_follows_env(monkeypatch):
+    monkeypatch.setenv("SEED_DEMO", "true")
+    assert app_module._demo_mode() is True
+    monkeypatch.setenv("SEED_DEMO", "")
+    assert app_module._demo_mode() is False

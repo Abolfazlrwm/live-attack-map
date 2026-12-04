@@ -38,7 +38,8 @@ def _seed_demo_log() -> None:
     from tools.seed import seed_attacks
 
     count = int(os.getenv("SEED_COUNT", "60"))
-    seed_attacks(count=count, log_path=log_path)
+    spread = int(os.getenv("SEED_SPREAD", "30"))
+    seed_attacks(count=count, log_path=log_path, spread_minutes=spread)
     print(f"[vercel-entry] seeded {count} demo attacks -> {log_path}", flush=True)
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import random
+from datetime import datetime, timedelta, timezone
 
 from tools.seed import random_ip, seed_attacks
 
@@ -23,3 +24,21 @@ def test_seed_attacks_writes_demo_records(tmp_path):
     assert record["demo"] is True
     assert record["success"] is False
     assert ipaddress.ip_address(record["src_ip"]).is_global
+
+
+def test_seed_attacks_default_keeps_timestamps_current(tmp_path):
+    log_path = tmp_path / "attacks.jsonl"
+    seed_attacks(count=3, log_path=log_path)
+    record = json.loads(log_path.read_text().strip().splitlines()[0])
+    stamp = datetime.fromisoformat(record["timestamp"])
+    assert (datetime.now(timezone.utc) - stamp).total_seconds() < 10
+
+
+def test_seed_attacks_can_spread_timestamps_over_a_window(tmp_path):
+    log_path = tmp_path / "attacks.jsonl"
+    seed_attacks(count=20, log_path=log_path, spread_minutes=30)
+    stamps = [json.loads(line)["timestamp"] for line in log_path.read_text().strip().splitlines()]
+    parsed = [datetime.fromisoformat(stamp) for stamp in stamps]
+    assert len(set(stamps)) == len(stamps)  # scattered, not all identical
+    now = datetime.now(timezone.utc)
+    assert all(now - timedelta(minutes=31) <= stamp <= now for stamp in parsed)

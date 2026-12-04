@@ -4,6 +4,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Demo deployments now stay alive: alongside `SEED_DEMO`, the dashboard runs a
+  synthetic attack stream (one record every few seconds, jittered by
+  `SEED_DRIP_SECONDS`) so the map keeps moving while people watch.
+- Seeded records are spread over the last 30 minutes (`SEED_SPREAD`) instead of
+  all sharing one timestamp, so the per-minute chart shows a believable
+  distribution right after a demo instance boots.
+- Dashboard redesign: a carbon-and-amber operations-console theme — UTC clock,
+  link status indicator, crosshair target marker with impact rings, meter bars
+  in the top lists and a credentials column in the live feed. Feed and
+  counters behave exactly as before, including reconnect de-duplication.
+
+### Fixed
+- The demo map is no longer blank: CARTO started rejecting unauthenticated
+  tile requests ("API KEY REQUIRED"), so the basemap switched to the Esri
+  dark gray canvas (base + reference labels), which needs no API key.
+- Demo instances no longer show "0 attacks in the last 60 s" a few minutes
+  after boot, because every seeded record previously shared the same timestamp.
+
 ## [2.1.0] - 2026-12-03
 
 ### Fixed

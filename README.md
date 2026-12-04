@@ -50,7 +50,7 @@ to watch **real** attacks instead of seeded ones.
 - **Real-time dashboard** — WebSocket streaming with animated attack lines
 - **Timeline chart** — attacks per minute over the last 30 minutes
 - **Statistics panel** — top countries, usernames, passwords, unique IPs
-- **Demo mode** — seed realistic traffic instantly for testing and screenshots
+- **Demo mode** — 60 seeded attacks spread over the last half hour, then a slow synthetic stream keeps the map moving for demos and screenshots
 - **Optional monitoring stack** — Loki, Grafana, Prometheus and Promtail, one command away
 - **One-command deploy** — `docker compose up`
 
@@ -110,7 +110,7 @@ Then open **http://localhost:8080** — the map fills with animated attacks from
 pip install pytest ruff && ruff check . && pytest -v
 ```
 
-Expected result: everything green — `32 passed` at the time of writing.
+Expected result: everything green — `36 passed` at the time of writing.
 
 ## ⚙️ Configuration
 
@@ -127,8 +127,10 @@ Set these as environment variables:
 | `TARGET_LABEL` | `Honeypot`           | Target marker label        |
 | `CORS_ALLOWED_ORIGINS` | same origin  | Comma-separated Socket.IO origins |
 | `SECRET_KEY`   | random per process   | Flask session secret — **set a stable random value in production** |
-| `SEED_DEMO`    | `false`              | Seed demo attacks on startup |
+| `SEED_DEMO`    | `false`              | Seed demo attacks on startup + keep a synthetic stream running |
 | `SEED_COUNT`   | `60`                 | Number of demo attacks      |
+| `SEED_SPREAD`  | `30`                 | Scatter seeded timestamps over the last N minutes |
+| `SEED_DRIP_SECONDS` | `5`             | Average seconds between demo stream events |
 | `LOG_LEVEL`    | `INFO`               | Python logging level        |
 
 Example:

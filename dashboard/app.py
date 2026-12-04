@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import queue
+import random
 import secrets
 import threading
 import time
@@ -146,6 +147,30 @@ def _tail_worker() -> None:
         socketio.sleep(1)
 
 
+def _demo_mode() -> bool:
+    """True when SEED_DEMO asks for the synthetic traffic stream."""
+    return os.getenv("SEED_DEMO", "").lower() in {"1", "true", "yes"}
+
+
+def _next_demo_record() -> dict:
+    """One synthetic attack record for demo deployments."""
+    from tools.seed import make_attack
+
+    return make_attack()
+
+
+def _demo_worker() -> None:
+    """Keep demo deployments alive: drip synthetic attacks while people watch.
+
+    The pace jitters around SEED_DRIP_SECONDS so the map feels organic instead
+    of metronome-regular.
+    """
+    pace = max(0.5, float(os.getenv("SEED_DRIP_SECONDS", "5")))
+    while True:
+        queue_record(_next_demo_record())
+        socketio.sleep(pace * random.uniform(0.4, 1.8))
+
+
 def start_background_services() -> None:
     """Start the log follower and geolocation worker exactly once per process."""
     global _services_started
@@ -159,6 +184,8 @@ def start_background_services() -> None:
             queue_record(record)
         socketio.start_background_task(_geo_worker)
         socketio.start_background_task(_tail_worker)
+        if _demo_mode():
+            socketio.start_background_task(_demo_worker)
         logger.info("Dashboard background services started (log=%s)", LOG_PATH)
 
 
@@ -245,11 +272,15 @@ def main() -> None:
     host = os.getenv("HOST", "0.0.0.0")
     port = int(os.getenv("PORT", "8080"))
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
-    seed_demo = os.getenv("SEED_DEMO", "").lower() in {"1", "true", "yes"}
+    seed_demo = _demo_mode()
     if seed_demo:
         from tools.seed import seed_attacks
 
-        seed_attacks(count=int(os.getenv("SEED_COUNT", "60")), log_path=LOG_PATH)
+        seed_attacks(
+            count=int(os.getenv("SEED_COUNT", "60")),
+            log_path=LOG_PATH,
+            spread_minutes=int(os.getenv("SEED_SPREAD", "30")),
+        )
     start_background_services()
     logger.info("Dashboard listening on http://%s:%s", host, port)
     socketio.run(app, host=host, port=port, debug=False, allow_unsafe_werkzeug=True)
