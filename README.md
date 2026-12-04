@@ -17,9 +17,12 @@
 ## 🚀 One-click live demo
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Abolfazlrwm/live-attack-map)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FAbolfazlrwm%2Flive-attack-map&env=SEED_DEMO&project-name=live-attack-map&repository-name=live-attack-map)
 
 **Don't want to deploy anything? [▶ Watch the running demo right now](https://live-attack-map-demo.onrender.com)**
 (free Render instance, seeded traffic — it sleeps when idle, first load wakes it in ~30s).
+The demo is interactive: **click anywhere on the map and a simulated attack launches
+from that spot** toward the honeypot.
 
 Or roll your own demo: the included [`render.yaml`](render.yaml) blueprint deploys
 the dashboard with seeded synthetic traffic to Render's free plan, and the map is
@@ -50,7 +53,7 @@ to watch **real** attacks instead of seeded ones.
 - **Real-time dashboard** — WebSocket streaming with animated attack lines
 - **Timeline chart** — attacks per minute over the last 30 minutes
 - **Statistics panel** — top countries, usernames, passwords, unique IPs
-- **Demo mode** — 60 seeded attacks spread over the last half hour, then a slow synthetic stream keeps the map moving for demos and screenshots
+- **Demo mode** — 60 seeded attacks spread over the last half hour, then a slow synthetic stream keeps the map moving; visitors can click the map to launch simulated attacks from anywhere (demo deployments only, rate-limited, coordinates are the only client-supplied field)
 - **Optional monitoring stack** — Loki, Grafana, Prometheus and Promtail, one command away
 - **One-command deploy** — `docker compose up`
 
@@ -110,7 +113,7 @@ Then open **http://localhost:8080** — the map fills with animated attacks from
 pip install pytest ruff && ruff check . && pytest -v
 ```
 
-Expected result: everything green — `36 passed` at the time of writing.
+Expected result: everything green — `40 passed` at the time of writing.
 
 ## ⚙️ Configuration
 

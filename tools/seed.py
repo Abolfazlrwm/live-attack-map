@@ -51,10 +51,15 @@ def random_ip(rng: random.Random | None = None) -> str:
             return ip
 
 
-def make_attack(rng: random.Random | None = None) -> dict:
+def make_attack(rng: random.Random | None = None, origin: dict | None = None) -> dict:
+    """Return one synthetic attack record.
+
+    ``origin`` pins the source coordinates instead of drawing a demo city —
+    used by the interactive demo so a map click can attack from anywhere.
+    """
     rng = rng or random
     city = rng.choice(CITIES)
-    return {
+    record = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "src_ip": random_ip(rng),
         "src_port": rng.randint(1024, 65535),
@@ -68,6 +73,15 @@ def make_attack(rng: random.Random | None = None) -> dict:
         "lon": city["lon"],
         "demo": True,
     }
+    if origin is not None:
+        record.update({
+            "country": "Simulated",
+            "country_code": "SIM",
+            "city": "-",
+            "lat": float(origin["lat"]),
+            "lon": float(origin["lon"]),
+        })
+    return record
 
 
 def seed_attacks(count: int = 60, log_path: Path = DEFAULT_LOG, spread_minutes: int = 0) -> int:

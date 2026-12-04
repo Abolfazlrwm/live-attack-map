@@ -142,3 +142,49 @@ def test_demo_mode_flag_follows_env(monkeypatch):
     assert app_module._demo_mode() is True
     monkeypatch.setenv("SEED_DEMO", "")
     assert app_module._demo_mode() is False
+
+
+def test_config_exposes_interactive_flag(monkeypatch):
+    monkeypatch.setenv("SEED_DEMO", "1")
+    assert app.test_client().get("/api/config").get_json()["interactive"] is True
+    monkeypatch.setenv("SEED_DEMO", "")
+    assert app.test_client().get("/api/config").get_json()["interactive"] is False
+
+
+def test_simulate_turns_a_click_into_a_demo_attack(monkeypatch):
+    monkeypatch.setenv("SEED_DEMO", "1")
+    client = socketio.test_client(app)
+    client.get_received()  # drain the history replay from on_connect
+
+    client.emit("simulate", {"lat": 48.85, "lon": 2.35})
+    with app_module._recent_lock:
+        added = app_module._recent[-1]
+    assert added["country"] == "Simulated"
+    assert added["lat"] == 48.85
+    assert added["demo"] is True
+
+    # per-client rate limit: an immediate second click must be ignored
+    with app_module._recent_lock:
+        before = len(app_module._recent)
+    client.emit("simulate", {"lat": 10.0, "lon": 10.0})
+    with app_module._recent_lock:
+        assert len(app_module._recent) == before
+
+    # malformed payloads are dropped, not crashing the handler
+    client.emit("simulate", {"lat": "abc", "lon": 5})
+    client.emit("simulate", {"lat": 999.0, "lon": 0.0})
+    client.emit("simulate", None)
+    with app_module._recent_lock:
+        assert len(app_module._recent) == before
+    client.disconnect()
+
+
+def test_simulate_is_disabled_without_demo_mode():
+    client = socketio.test_client(app)
+    client.get_received()
+    with app_module._recent_lock:
+        before = len(app_module._recent)
+    client.emit("simulate", {"lat": 48.85, "lon": 2.35})
+    with app_module._recent_lock:
+        assert len(app_module._recent) == before
+    client.disconnect()

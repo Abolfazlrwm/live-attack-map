@@ -7,16 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Interactive demo map: when `SEED_DEMO` is on, clicking anywhere on the map
+  launches a simulated attack from that spot toward the honeypot. The server
+  generates every field except the clicked coordinates and rate-limits each
+  client, so real deployments stay clean and the feed cannot be flooded.
+- Phosphor-green terminal theme for the dashboard (green-tinted Esri basemap,
+  red threat traces), replacing the carbon-and-amber palette.
+- One-click "Deploy with Vercel" button next to the Render blueprint.
 - Demo deployments now stay alive: alongside `SEED_DEMO`, the dashboard runs a
   synthetic attack stream (one record every few seconds, jittered by
   `SEED_DRIP_SECONDS`) so the map keeps moving while people watch.
 - Seeded records are spread over the last 30 minutes (`SEED_SPREAD`) instead of
   all sharing one timestamp, so the per-minute chart shows a believable
   distribution right after a demo instance boots.
-- Dashboard redesign: a carbon-and-amber operations-console theme — UTC clock,
-  link status indicator, crosshair target marker with impact rings, meter bars
-  in the top lists and a credentials column in the live feed. Feed and
-  counters behave exactly as before, including reconnect de-duplication.
+- Dashboard redesign: an operations-console layout — UTC clock, link status
+  indicator, crosshair target marker with impact rings, meter bars in the top
+  lists and a credentials column in the live feed. Feed and counters behave
+  exactly as before, including reconnect de-duplication.
 
 ### Fixed
 - The demo map is no longer blank: CARTO started rejecting unauthenticated

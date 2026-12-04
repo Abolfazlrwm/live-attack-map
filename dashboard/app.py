@@ -152,11 +152,11 @@ def _demo_mode() -> bool:
     return os.getenv("SEED_DEMO", "").lower() in {"1", "true", "yes"}
 
 
-def _next_demo_record() -> dict:
+def _next_demo_record(origin: dict | None = None) -> dict:
     """One synthetic attack record for demo deployments."""
     from tools.seed import make_attack
 
-    return make_attack()
+    return make_attack(origin=origin)
 
 
 def _demo_worker() -> None:
@@ -215,6 +215,7 @@ def config():
         target=dict(TARGET),
         max_recent=MAX_RECENT,
         version=__version__,
+        interactive=_demo_mode(),
     )
 
 
@@ -266,6 +267,44 @@ def on_connect():
     # would duplicate every old event for every already-connected visitor.
     for record in history:
         emit("attack", record, to=sid)
+
+
+_sim_lock = threading.Lock()
+_last_simulate: dict[str, float] = {}
+
+
+@socketio.on("simulate")
+def on_simulate(data) -> None:
+    """Demo-only: turn a map click into a synthetic attack from that spot.
+
+    Every field except the coordinates is generated server-side, and each
+    client is rate-limited, so nobody can flood the feed with crafted rows.
+    """
+    if not _demo_mode() or not isinstance(data, dict):
+        return
+    try:
+        lat = float(data["lat"])
+        lon = float(data["lon"])
+    except (KeyError, TypeError, ValueError):
+        return
+    if not (-85.0 <= lat <= 85.0 and -180.0 <= lon <= 180.0):
+        return
+    now = time.time()
+    with _sim_lock:
+        if now - _last_simulate.get(request.sid, 0.0) < 1.2:
+            return
+        _last_simulate[request.sid] = now
+        if len(_last_simulate) > 512:
+            stale = [sid for sid, stamp in _last_simulate.items() if now - stamp > 60.0]
+            for sid in stale:
+                _last_simulate.pop(sid, None)
+    queue_record(_next_demo_record(origin={"lat": lat, "lon": lon}))
+
+
+@socketio.on("disconnect")
+def on_disconnect() -> None:
+    with _sim_lock:
+        _last_simulate.pop(request.sid, None)
 
 
 def main() -> None:

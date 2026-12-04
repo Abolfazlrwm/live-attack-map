@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Live Attack Map — SSH Intrusion Telemetry</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23ffb003' stroke-width='2'/%3E%3Cpath d='M16 2v7M16 23v7M2 16h7M23 16h7' stroke='%23ffb003' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23ff4438'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%233fe07c' stroke-width='2'/%3E%3Cpath d='M16 2v7M16 23v7M2 16h7M23 16h7' stroke='%233fe07c' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2.5' fill='%23ff4438'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,26 +14,25 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <style>
   :root {
-    --bg: #08090b;
-    --surface: #0e1013;
-    --surface-2: #13161a;
-    --line: #21262c;
-    --line-soft: #181c21;
-    --text: #cfd5da;
-    --dim: #6d7881;
-    --faint: #3f4850;
-    --amber: #ffb003;
-    --amber-soft: rgba(255, 176, 3, 0.10);
+    --bg: #050807;
+    --surface: #0a0f0c;
+    --surface-2: #0e1511;
+    --line: #1d2b22;
+    --line-soft: #14211a;
+    --text: #c3d6c8;
+    --dim: #62816c;
+    --faint: #3a5343;
+    --grn: #3fe07c;
+    --grn-soft: rgba(63, 224, 124, 0.10);
     --red: #ff4438;
-    --green: #3fd68f;
     --mono: 'IBM Plex Mono', 'JetBrains Mono', Consolas, monospace;
     --cond: 'Barlow Condensed', 'Arial Narrow', sans-serif;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  ::selection { background: var(--amber); color: #000; }
+  ::selection { background: var(--grn); color: #050807; }
   ::-webkit-scrollbar { width: 8px; height: 8px; }
   ::-webkit-scrollbar-track { background: var(--surface); }
-  ::-webkit-scrollbar-thumb { background: #2a3138; border: 2px solid var(--surface); }
+  ::-webkit-scrollbar-thumb { background: #1f2f26; border: 2px solid var(--surface); }
   ::-webkit-scrollbar-thumb:hover { background: var(--faint); }
 
   html, body { height: 100%; }
@@ -66,7 +65,7 @@
     color: var(--text);
     text-transform: uppercase;
   }
-  .brand h1 b { color: var(--amber); font-weight: 700; }
+  .brand h1 b { color: var(--grn); font-weight: 700; }
   .brand .sub {
     margin-top: 3px;
     font: 500 9px/1 var(--mono);
@@ -76,13 +75,13 @@
   }
   header .rule { width: 1px; height: 30px; background: var(--line); }
   header .spacer { flex: 1; }
-  .clock { font: 500 12px var(--mono); color: var(--text); letter-spacing: 1px; }
+  .clock { font: 500 12px var(--mono); color: var(--grn); letter-spacing: 1px; }
   .clock small { color: var(--faint); font-size: 10px; margin-left: 5px; }
   .link {
     display: flex; align-items: center; gap: 7px;
-    font: 600 10px var(--mono); letter-spacing: 2px; color: var(--amber);
+    font: 600 10px var(--mono); letter-spacing: 2px; color: var(--grn);
   }
-  .link .led { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 6px var(--amber); animation: pulse 1.6s infinite; }
+  .link .led { width: 7px; height: 7px; border-radius: 50%; background: var(--grn); box-shadow: 0 0 6px var(--grn); animation: pulse 1.6s infinite; }
   .link.down { color: var(--red); }
   .link.down .led { background: var(--red); box-shadow: 0 0 6px var(--red); animation: none; }
   .ver {
@@ -93,7 +92,27 @@
 
   /* ── main split ─────────────────────────────────────────── */
   main { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
-  #map { background: var(--bg); min-width: 0; }
+  #map { background: var(--bg); min-width: 0; position: relative; }
+  body.interactive #map.leaflet-container { cursor: crosshair; }
+
+  #simhint {
+    display: none;
+    position: absolute;
+    z-index: 900;
+    bottom: 28px;
+    left: 14px;
+    font: 600 9.5px/1 var(--mono);
+    letter-spacing: 1.8px;
+    color: var(--grn);
+    background: rgba(5, 8, 7, 0.85);
+    border: 1px solid var(--grn);
+    padding: 8px 12px;
+    text-transform: uppercase;
+    transition: opacity 0.8s;
+  }
+  #simhint::before { content: ''; display: inline-block; width: 6px; height: 6px; background: var(--grn); margin-right: 8px; animation: pulse 1.2s infinite; }
+  body.interactive #simhint { display: block; }
+  body.interactive #simhint.used { opacity: 0; }
 
   aside {
     background: var(--surface);
@@ -110,15 +129,14 @@
     letter-spacing: 2.2px; text-transform: uppercase;
     color: var(--dim); margin-bottom: 11px;
   }
-  h2::before { content: ''; width: 14px; height: 2px; background: var(--amber); flex: none; }
+  h2::before { content: ''; width: 14px; height: 2px; background: var(--grn); flex: none; }
   h2 .tail { flex: 1; height: 1px; background: var(--line-soft); }
 
   /* readouts */
   .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line-soft); border: 1px solid var(--line-soft); }
   .stat { background: var(--surface-2); padding: 10px 12px 8px; }
   .stat .lbl { display: block; font: 500 9px/1 var(--mono); letter-spacing: 1.8px; text-transform: uppercase; color: var(--dim); margin-bottom: 7px; }
-  .stat .num { font: 600 24px/1 var(--mono); color: var(--amber); font-variant-numeric: tabular-nums; }
-  .stat .num.pos { color: var(--green); }
+  .stat .num { font: 600 24px/1 var(--mono); color: var(--grn); font-variant-numeric: tabular-nums; }
   .stat .num.zero { color: var(--faint); }
 
   /* timeline */
@@ -131,7 +149,7 @@
   .lists li .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 11px; }
   .lists li .v { text-align: right; color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
   .lists .meter { height: 5px; background: var(--surface-2); border: 1px solid var(--line-soft); position: relative; overflow: hidden; }
-  .lists .meter i { position: absolute; inset: 0 auto 0 0; background: var(--amber); opacity: 0.85; }
+  .lists .meter i { position: absolute; inset: 0 auto 0 0; background: var(--grn); opacity: 0.85; }
   .lists li.hot .meter i { background: var(--red); }
   .lists .gap { height: 12px; }
 
@@ -147,17 +165,20 @@
   .feed .ip { color: var(--text); flex: none; }
   .feed .cc { color: var(--dim); flex: none; width: 24px; letter-spacing: 1px; }
   .feed .cred { color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
-  .feed .cred b { color: var(--amber); font-weight: 500; }
+  .feed .cred b { color: var(--grn); font-weight: 500; }
   .feed .cred i { color: var(--red); font-style: normal; opacity: 0.85; }
   .empty { color: var(--faint); padding: 24px 0; text-align: center; letter-spacing: 1px; font-size: 10px; }
 
   footer {
     padding: 8px 16px; border-top: 1px solid var(--line);
-    font: 400 9px/1.5 var(--mono); color: var(--faint); letter-spacing: 0.8px;
+    font: 400 9px/1.6 var(--mono); color: var(--faint); letter-spacing: 0.6px;
   }
+  footer a { color: var(--dim); text-decoration: none; }
 
   /* ── map furniture ──────────────────────────────────────── */
   .leaflet-container { font-family: var(--mono); background: var(--bg); }
+  /* tint the grayscale basemap phosphor-green */
+  .leaflet-tile-pane { filter: grayscale(1) sepia(1) hue-rotate(85deg) saturate(1.4) brightness(0.88); }
   .leaflet-control-zoom { border: 1px solid var(--line) !important; border-radius: 0 !important; }
   .leaflet-control-zoom a {
     background: var(--surface) !important; color: var(--dim) !important;
@@ -165,9 +186,9 @@
     width: 26px !important; height: 26px !important; line-height: 26px !important;
     font-size: 15px !important;
   }
-  .leaflet-control-zoom a:hover { color: var(--amber) !important; background: var(--surface-2) !important; }
+  .leaflet-control-zoom a:hover { color: var(--grn) !important; background: var(--surface-2) !important; }
   .leaflet-control-attribution {
-    background: rgba(8, 9, 11, 0.75) !important; color: var(--faint) !important;
+    background: rgba(5, 8, 7, 0.75) !important; color: var(--faint) !important;
     font-size: 9px !important; padding: 2px 6px !important;
   }
   .leaflet-control-attribution a { color: var(--dim) !important; }
@@ -177,7 +198,7 @@
   @keyframes lockpulse { 0%, 100% { opacity: 0.95; } 50% { opacity: 0.55; } }
 
   @media (prefers-reduced-motion: reduce) {
-    .xhair, .link .led { animation: none; }
+    .xhair, .link .led, #simhint::before { animation: none; }
   }
 
   /* ── mobile ─────────────────────────────────────────────── */
@@ -191,6 +212,7 @@
     aside { border-left: none; border-top: 1px solid var(--line); }
     .lists { overflow-y: visible; flex: none; }
     .feed { height: 150px; }
+    #simhint { bottom: 12px; left: 8px; }
   }
 </style>
 </head>
@@ -199,8 +221,8 @@
 <header>
   <div class="mark" aria-hidden="true">
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
-      <circle cx="13" cy="13" r="8" stroke="#ffb003" stroke-width="1.6"/>
-      <path d="M13 0v6M13 20v6M0 13h6M20 13h6" stroke="#ffb003" stroke-width="1.6"/>
+      <circle cx="13" cy="13" r="8" stroke="#3fe07c" stroke-width="1.6"/>
+      <path d="M13 0v6M13 20v6M0 13h6M20 13h6" stroke="#3fe07c" stroke-width="1.6"/>
       <circle cx="13" cy="13" r="2.2" fill="#ff4438"/>
     </svg>
   </div>
@@ -216,7 +238,9 @@
 </header>
 
 <main>
-  <div id="map"></div>
+  <div id="map">
+    <div id="simhint">Click anywhere on the map — attack launches from there</div>
+  </div>
 
   <aside>
     <section>
@@ -249,7 +273,7 @@
     <div class="feedwrap">
       <section style="padding-bottom:6px"><h2>Live feed <span class="tail"></span></h2></section>
       <div class="feed" id="feed"><div class="empty">— waiting for the first attempt —</div></div>
-      <footer>geo: ipwho.is · tiles: esri dark gray · stream: socket.io</footer>
+      <footer>geo: ipwho.is · tiles: esri dark gray · stream: socket.io<br>run your own: <a href="https://github.com/Abolfazlrwm/live-attack-map" rel="noopener">github.com/Abolfazlrwm/live-attack-map</a></footer>
     </div>
   </aside>
 </main>
@@ -258,7 +282,9 @@
 /* ────────────────────────────────────────────────────────────
    Live Attack Map — client. The server replays its recent-history
    buffer on every (re)connect, so events are keyed and de-duplicated
-   before they reach the counters, the map or the feed.
+   before they reach the counters, the map or the feed. In demo mode
+   the map is interactive: a click launches a simulated attack from
+   that spot (server generates every field but the coordinates).
    ──────────────────────────────────────────────────────────── */
 
 const map = L.map('map', { zoomControl: true }).setView([25, 20], 2);
@@ -271,7 +297,7 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_D
   maxZoom: 16, opacity: 0.8
 }).addTo(map);
 
-const AMBER = '#ffb003', RED = '#ff4438';
+const GRN = '#3fe07c', RED = '#ff4438';
 
 let TARGET = [25, 20];
 const events = [];
@@ -290,9 +316,9 @@ function remember(key) {
 /* crosshair target marker */
 const XHAIR_SVG = `
 <svg width="30" height="30" viewBox="0 0 30 30" fill="none">
-  <circle cx="15" cy="15" r="9" stroke="#ffb003" stroke-width="1.4" opacity="0.9"/>
-  <circle cx="15" cy="15" r="4" stroke="#ffb003" stroke-width="1" opacity="0.55"/>
-  <path d="M15 0v6M15 24v6M0 15h6M24 15h6" stroke="#ffb003" stroke-width="1.6"/>
+  <circle cx="15" cy="15" r="9" stroke="#3fe07c" stroke-width="1.4" opacity="0.9"/>
+  <circle cx="15" cy="15" r="4" stroke="#3fe07c" stroke-width="1" opacity="0.55"/>
+  <path d="M15 0v6M15 24v6M0 15h6M24 15h6" stroke="#3fe07c" stroke-width="1.6"/>
   <circle cx="15" cy="15" r="1.8" fill="#ff4438"/>
 </svg>`;
 const targetMarker = L.marker(TARGET, {
@@ -305,25 +331,27 @@ function setTargetMarker(target) {
   targetMarker.setLatLng(TARGET);
   const label = document.createElement('span');
   label.textContent = String(target.label || 'Honeypot');
-  targetMarker.bindTooltip(label, { permanent: false, direction: 'top', className: 'xhair-tip' });
+  targetMarker.bindTooltip(label, { permanent: false, direction: 'top' });
 }
 
 async function loadConfig() {
   try {
     const res = await fetch('/api/config');
-    if (!res.ok) return;
+    if (!res.ok) return null;
     const data = await res.json();
     if (data && data.target) setTargetMarker(data.target);
     if (data && data.version) document.getElementById('ver').textContent = 'v' + data.version;
+    return data || null;
   } catch (error) {
     // Keep the safe default marker when config is temporarily unavailable.
+    return null;
   }
 }
 
 /* expanding impact ring on the target when a trace lands */
 function impactRing() {
   const ring = L.circleMarker(TARGET, {
-    radius: 3, color: AMBER, weight: 1.4, fill: false, opacity: 0.9,
+    radius: 3, color: GRN, weight: 1.4, fill: false, opacity: 0.9,
   }).addTo(map);
   let r = 3;
   const timer = setInterval(() => {
@@ -338,11 +366,11 @@ function animateAttack(rec) {
   if (rec.lat == null || rec.lon == null) return;
   const origin = [rec.lat, rec.lon];
   const line = L.polyline([origin, TARGET], {
-    color: AMBER, weight: 1.4, opacity: 0.55, dashArray: '4 8',
+    color: RED, weight: 1.4, opacity: 0.6, dashArray: '4 8',
   }).addTo(map);
   activeLines.push(line);
   if (activeLines.length > MAX_LINES) map.removeLayer(activeLines.shift());
-  const dot = L.circleMarker(origin, { radius: 2.6, color: RED, fillColor: RED, fillOpacity: 0.95, weight: 0 }).addTo(map);
+  const dot = L.circleMarker(origin, { radius: 2.8, color: RED, fillColor: RED, fillOpacity: 0.95, weight: 0 }).addTo(map);
   const steps = 120, delay = 12;
   let i = 0;
   const timer = setInterval(() => {
@@ -456,7 +484,7 @@ function setLink(up) {
 }
 
 async function boot() {
-  await loadConfig();
+  const config = await loadConfig();
   const socket = io();
   socket.on('connect', () => setLink(true));
   socket.on('disconnect', () => setLink(false));
@@ -471,6 +499,16 @@ async function boot() {
     updateFeed(rec);
     renderLists();
   });
+
+  // Interactive demo: a click anywhere becomes an attack from that spot.
+  if (config && config.interactive) {
+    document.body.classList.add('interactive');
+    map.on('click', event => {
+      const hint = document.getElementById('simhint');
+      if (hint) hint.classList.add('used');
+      socket.emit('simulate', { lat: event.latlng.lat, lon: event.latlng.lng });
+    });
+  }
 }
 boot();
 
@@ -486,7 +524,6 @@ setInterval(() => {
   const n = events.filter(e => new Date(e.timestamp).getTime() >= cutoff).length;
   const el = document.getElementById('last60');
   el.textContent = String(n);
-  el.classList.toggle('pos', n > 0);
   el.classList.toggle('zero', n === 0);
 }, 1000);
 
@@ -496,7 +533,7 @@ Chart.defaults.font.size = 9;
 const timelineCtx = document.getElementById('timeline-chart').getContext('2d');
 const timelineChart = new Chart(timelineCtx, {
   type: 'bar',
-  data: { labels: [], datasets: [{ data: [], backgroundColor: AMBER, borderWidth: 0 }] },
+  data: { labels: [], datasets: [{ data: [], backgroundColor: GRN, borderWidth: 0 }] },
   options: {
     responsive: true,
     maintainAspectRatio: false,
@@ -504,14 +541,14 @@ const timelineChart = new Chart(timelineCtx, {
     plugins: { legend: { display: false }, tooltip: { enabled: false } },
     scales: {
       x: {
-        ticks: { color: '#5a646d', maxTicksLimit: 6, maxRotation: 0 },
+        ticks: { color: '#5a7263', maxTicksLimit: 6, maxRotation: 0 },
         grid: { display: false },
-        border: { color: '#21262c' },
+        border: { color: '#1d2b22' },
       },
       y: {
         beginAtZero: true,
-        ticks: { color: '#5a646d', precision: 0, maxTicksLimit: 4 },
-        grid: { color: '#181c21' },
+        ticks: { color: '#5a7263', precision: 0, maxTicksLimit: 4 },
+        grid: { color: '#14211a' },
         border: { display: false },
       },
     },
@@ -527,7 +564,7 @@ async function refreshTimeline() {
     timelineChart.data.labels = data.map(d => d.time);
     timelineChart.data.datasets[0].data = counts;
     timelineChart.data.datasets[0].backgroundColor = counts.map(c =>
-      c >= peak * 0.75 && c > 0 ? RED : AMBER);
+      c >= peak * 0.75 && c > 0 ? RED : GRN);
     timelineChart.update();
   } catch (e) { /* dashboard still works without the chart */ }
 }

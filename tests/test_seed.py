@@ -5,7 +5,7 @@ import json
 import random
 from datetime import datetime, timedelta, timezone
 
-from tools.seed import random_ip, seed_attacks
+from tools.seed import make_attack, random_ip, seed_attacks
 
 
 def test_seed_ips_are_globally_routable():
@@ -42,3 +42,13 @@ def test_seed_attacks_can_spread_timestamps_over_a_window(tmp_path):
     assert len(set(stamps)) == len(stamps)  # scattered, not all identical
     now = datetime.now(timezone.utc)
     assert all(now - timedelta(minutes=31) <= stamp <= now for stamp in parsed)
+
+
+def test_make_attack_can_pin_origin_coordinates():
+    record = make_attack(origin={"lat": 10.5, "lon": -20.25})
+    assert record["lat"] == 10.5
+    assert record["lon"] == -20.25
+    assert record["country"] == "Simulated"
+    assert record["country_code"] == "SIM"
+    assert record["demo"] is True
+    assert ipaddress.ip_address(record["src_ip"]).is_global
