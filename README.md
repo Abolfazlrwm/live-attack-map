@@ -23,10 +23,23 @@
 
 Or roll your own demo: the included [`render.yaml`](render.yaml) blueprint deploys
 the dashboard with seeded synthetic traffic to Render's free plan, and the map is
-alive about a minute after you click. The SSH honeypot itself needs a raw TCP
-port, which free web plans don't expose — run it on any VPS with
-`docker compose up` and point `LOG_PATH` at the dashboard to watch **real**
-attacks instead of seeded ones.
+alive about a minute after you click. A serverless Vercel demo is also included
+([`api/index.py`](api/index.py) + [`vercel.json`](vercel.json)) — it serves the
+dashboard in demo mode only, since serverless platforms cannot host the raw-TCP
+honeypot:
+
+```bash
+npm i -g vercel
+vercel link
+vercel env add SEED_DEMO production   # enter "true"
+vercel deploy --prod
+```
+
+A live instance of exactly that demo: **[live-attack-map.vercel.app](https://live-attack-map.vercel.app)**.
+
+The SSH honeypot itself needs a raw TCP port, which free web plans don't expose —
+run it on any VPS with `docker compose up` and point `LOG_PATH` at the dashboard
+to watch **real** attacks instead of seeded ones.
 
 ## ✨ Features
 
@@ -97,7 +110,7 @@ Then open **http://localhost:8080** — the map fills with animated attacks from
 pip install pytest ruff && ruff check . && pytest -v
 ```
 
-Expected result: everything green — `30 passed` at the time of writing.
+Expected result: everything green — `32 passed` at the time of writing.
 
 ## ⚙️ Configuration
 
@@ -181,12 +194,15 @@ live-attack-map/
 │   └── templates/index.html    # Leaflet map + stats panel
 ├── tools/
 │   └── seed.py                 # Demo attack generator
+├── api/
+│   └── index.py                # Serverless entry for the Vercel demo (dashboard only)
 ├── tests/                      # pytest suite
 ├── monitoring/                 # Config for the optional Loki/Grafana/Prometheus stack
 ├── Dockerfile
 ├── docker-compose.yml
 ├── docker-compose.monitoring.yml
 ├── render.yaml                 # One-click Render blueprint (demo mode)
+├── vercel.json                 # Vercel routing for the serverless demo
 ├── Makefile
 └── pyproject.toml
 ```

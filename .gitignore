@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 venv/
 .env
+.vercel/
 logs/
 data/
 .pytest_cache/
@@ -12,3 +13,5 @@ node_modules/
 dist/
 build/
 *.log
+.vercel
+.env*
