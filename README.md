@@ -53,7 +53,7 @@ to watch **real** attacks instead of seeded ones.
 - **Real-time dashboard** — WebSocket streaming with animated attack lines
 - **Timeline chart** — attacks per minute over the last 30 minutes
 - **Statistics panel** — top countries, usernames, passwords, unique IPs
-- **Demo mode** — 60 seeded attacks spread over the last half hour, then a slow synthetic stream keeps the map moving; visitors can click the map to launch simulated attacks from anywhere (demo deployments only, rate-limited, coordinates are the only client-supplied field)
+- **Demo mode** — synthetic events are clearly separate from collected honeypot traffic; 60 seeded attacks and a slow stream keep demo deployments active, and map clicks launch rate-limited simulated events
 - **Optional monitoring stack** — Loki, Grafana, Prometheus and Promtail, one command away
 - **One-command deploy** — `docker compose up`
 
@@ -76,7 +76,7 @@ graph LR
 git clone https://github.com/Abolfazlrwm/live-attack-map.git && cd live-attack-map && docker compose up --build
 ```
 
-Then open **http://localhost:8080**.
+Then open **http://localhost:8080**. The checked-in Compose configuration sets `SEED_DEMO=1`, so this quick start deliberately shows synthetic demo events; it does not claim those events are live attacks. For real collection, disable demo seeding and expose the honeypot only on infrastructure you control.
 
 ### Manual — Windows (PowerShell)
 
@@ -221,13 +221,17 @@ live-attack-map/
 - **Docker & docker-compose** — containerized deployment
 - **GitHub Actions** — CI on every push/PR, tagged releases built automatically
 
-## ⚠️ Responsible Use
+## Responsible Use and Data Handling
 
-This is a defensive security / threat intelligence tool. Run it only on infrastructure you own. The honeypot never grants access — it only observes and logs. Attack data may contain IPs of innocent parties; use it ethically and anonymize before sharing.
+This is a defensive security and threat-intelligence tool. Run it only on infrastructure you own or are explicitly authorized to monitor. The honeypot never grants shell access or executes attacker commands; it records authentication attempts and rejects them.
+
+**Treat `logs/attacks.jsonl` as sensitive data.** The current implementation stores submitted usernames and passwords in plaintext, alongside source IP addresses and timestamps. Restrict filesystem and dashboard access, protect backups, define a retention period, and never publish or share raw logs. Redact credentials and personal data before using records in reports or screenshots. This project does not currently provide credential redaction or an automated retention policy.
+
+For geolocation, globally routable source IP addresses are sent to ipwho.is over HTTPS; private, loopback, link-local, multicast, and reserved addresses are not sent to that provider. Geolocation is approximate and should not be treated as attribution. Attack data may identify innocent parties behind shared or reassigned addresses.
 
 ## 🗺️ Roadmap
 
-- [x] Attack timeline chart (shipped in 2.0.0)
+- [x] Attack timeline chart (shipped)
 - [ ] Telegram / email alerting on new attacks
 - [ ] CSV / JSON export of attack data
 - [ ] Additional fake services (HTTP, FTP, Telnet)
