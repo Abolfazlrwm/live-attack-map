@@ -174,7 +174,7 @@ def test_dashboard_goes_live_under_the_strict_csp(page):
 
     screenshot_dir = os.getenv("E2E_SCREENSHOT_DIR")
     if screenshot_dir:
-        page.wait_for_timeout(2500)
+        page.wait_for_timeout(6000)  # let start-up toasts fade
         page.screenshot(path=str(Path(screenshot_dir) / "dashboard.png"))
 
 

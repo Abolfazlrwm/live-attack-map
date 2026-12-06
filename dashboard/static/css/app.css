@@ -281,7 +281,8 @@ footer a:hover { color: var(--amber); }
 
 #toasts {
   position: absolute; left: 50%; transform: translateX(-50%);
-  bottom: 24px; z-index: 950;
+  /* top-centre: the bottom edge belongs to the demo hint and attribution */
+  top: 16px; z-index: 950;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   pointer-events: none;
 }
