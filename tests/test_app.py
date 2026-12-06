@@ -61,8 +61,7 @@ def test_api_attacks_and_limits():
 
 
 def test_timeline_returns_buckets():
-    with app_module._recent_lock:
-        app_module._recent.append(_record())
+    app_module.queue_record(_record())
     resp = app.test_client().get("/api/timeline?minutes=5")
     assert resp.status_code == 200
     data = resp.get_json()
@@ -290,8 +289,13 @@ def test_background_services_seed_demo_data_without_main(tmp_path, monkeypatch):
 
     with app_module._recent_lock:
         assert len(app_module._recent) == app_module.settings.seed_count
-    assert app_module._demo_worker in started
-    assert len(started) == 3  # geo worker, tail worker, demo stream - exactly once
+    # every worker exactly once, including the demo stream
+    assert started == [
+        app_module._geo_worker,
+        app_module._tail_worker,
+        app_module._demo_worker,
+        app_module._stats_worker,
+    ]
 
 
 class _StopLoop(BaseException):
@@ -349,3 +353,47 @@ def test_malformed_coordinates_are_geolocated_instead_of_plotted(monkeypatch):
     monkeypatch.setattr(app_module, "geolocate", lambda _ip: dict(UNKNOWN))
     app_module.queue_record(_record(lat="not-a-number", lon=float("nan")))
     assert app_module._geo_queue.qsize() == 1  # resolved by the provider, not sent as NaN
+
+
+def test_timeline_and_totals_count_beyond_the_replay_buffer():
+    # Regression: with more events than MAX_RECENT in the window, the timeline
+    # (and the browser's "Total events") only ever saw the newest MAX_RECENT.
+    now = datetime.now(timezone.utc)
+    events = app_module.MAX_RECENT + 400
+    for index in range(events):
+        stamp = (now - timedelta(seconds=index * 1.9)).isoformat()
+        app_module.queue_record(
+            _record(timestamp=stamp, src_ip=f"10.0.{index // 250}.{index % 250}")
+        )
+
+    series = app.test_client().get("/api/timeline?minutes=30").get_json()
+    assert sum(point["count"] for point in series) == events
+    stats = app.test_client().get("/api/stats").get_json()
+    assert stats["total"] == events
+    assert stats["unique_sources"] == events
+    with app_module._recent_lock:
+        assert len(app_module._recent) == app_module.MAX_RECENT  # buffer stays bounded
+
+
+def test_stats_endpoint_reports_panels():
+    app_module.queue_record(_record(username="root", password="toor", country="Chile"))
+    app_module.queue_record(_record(username="root", password="", country="Chile"))
+    app_module.queue_record(_record(username="admin", password="toor", country="Peru"))
+    stats = app.test_client().get("/api/stats").get_json()
+    assert stats["total"] == 3
+    assert stats["countries"] == 2
+    assert stats["last_60s"] == 3
+    assert stats["top"]["usernames"][0] == {"key": "root", "count": 2}
+    assert stats["top"]["passwords"][0] == {"key": "toor", "count": 2}
+    assert {"key": "", "count": 1} in stats["top"]["passwords"]  # blank passwords are counted
+    assert stats["top"]["countries"][0] == {"key": "Chile", "count": 2}
+    assert len(stats["timeline"]) == 30
+
+
+def test_stats_worker_pushes_snapshots(monkeypatch):
+    pushed = []
+    monkeypatch.setattr(app_module.socketio, "emit", lambda event, data: pushed.append(event))
+    monkeypatch.setattr(app_module.socketio, "sleep", _stop_after(1))
+    with pytest.raises(_StopLoop):
+        app_module._stats_worker()
+    assert pushed == ["stats"]

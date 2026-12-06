@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import datetime, timezone
 
 #: Maximum length per known text field (the honeypot already truncates the
 #: credentials to these limits at capture time).
@@ -49,6 +50,26 @@ def coordinate(value: object, limit: float) -> float | None:
     if not math.isfinite(number) or abs(number) > limit:
         return None
     return number
+
+
+def parse_timestamp(value: object) -> datetime | None:
+    """Parse an ISO-8601 timestamp into an aware UTC datetime.
+
+    Accepts a trailing ``Z`` (not understood by ``fromisoformat`` before
+    Python 3.11); naive timestamps are taken to be UTC.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def _port(value: object) -> int | None:

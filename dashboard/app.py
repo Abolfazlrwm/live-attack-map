@@ -16,7 +16,6 @@ import threading
 import time
 from collections import deque
 from collections.abc import Iterable
-from datetime import datetime, timedelta, timezone
 
 from flask import Flask, jsonify, render_template, request
 from flask_socketio import SocketIO, emit
@@ -25,10 +24,18 @@ from . import __version__
 from .config import Settings, demo_mode_enabled
 from .demo import generate_history, make_attack
 from .geo import geolocate, is_public_ip
-from .records import has_coordinates, normalize_record
+from .records import has_coordinates, normalize_record, parse_timestamp
+from .stats import TIMELINE_MAX_MINUTES, AttackStats
 from .tailer import LogTailer, read_tail
 
 logger = logging.getLogger(__name__)
+
+__all__ = ["app", "main", "parse_timestamp", "socketio"]
+
+#: Seconds between pushes of the aggregate ``stats`` event to browsers.
+STATS_PUSH_SECONDS = 2.0
+#: A quiet dashboard still refreshes this often so the timeline keeps moving.
+STATS_IDLE_PUSH_SECONDS = 15.0
 
 settings = Settings.from_env()
 
@@ -59,20 +66,7 @@ _services_lock = threading.Lock()
 _services_started = False
 _tailer = LogTailer(LOG_PATH)
 _started_at = time.time()
-
-
-def parse_timestamp(value: object) -> datetime | None:
-    """Parse an ISO-8601 timestamp, accepting a trailing ``Z`` on Python 3.10."""
-    if not isinstance(value, str):
-        return None
-    text = value.strip().replace("Z", "+00:00")
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+_stats = AttackStats()
 
 
 def _parse_records(lines: Iterable[str]) -> list[dict]:
@@ -120,9 +114,15 @@ def enrich(record: dict) -> dict:
 
 def _publish(record: dict) -> None:
     enriched = enrich(record)
+    _stats.add(enriched)
     with _recent_lock:
         _recent.append(enriched)
     socketio.emit("attack", enriched)
+
+
+def stats_snapshot() -> dict:
+    """The aggregate panel data sent to browsers and served by ``/api/stats``."""
+    return _stats.snapshot()
 
 
 def queue_record(record: dict) -> None:
@@ -207,6 +207,31 @@ def _demo_worker() -> None:
         socketio.sleep(pace * random.uniform(0.4, 1.8))  # noqa: S311 - pacing jitter, not crypto
 
 
+def _stats_worker() -> None:
+    """Push aggregates to every browser, at most every ``STATS_PUSH_SECONDS``.
+
+    A push happens when events arrived, while the last-60s rate is still
+    decaying, and otherwise every ``STATS_IDLE_PUSH_SECONDS`` so the timeline
+    keeps rolling on a quiet dashboard.
+    """
+    last_version = -1
+    last_rate = 0
+    last_push = 0.0
+    while True:
+        try:
+            now = time.monotonic()
+            changed = _stats.version != last_version or last_rate > 0
+            if changed or now - last_push >= STATS_IDLE_PUSH_SECONDS:
+                snapshot = stats_snapshot()
+                socketio.emit("stats", snapshot)
+                last_version = int(snapshot["version"])
+                last_rate = int(snapshot["last_60s"])
+                last_push = now
+        except Exception:
+            logger.exception("Stats broadcast failed; retrying")
+        socketio.sleep(STATS_PUSH_SECONDS)
+
+
 def start_background_services() -> None:
     """Start the log follower and geolocation worker exactly once per process.
 
@@ -228,6 +253,7 @@ def start_background_services() -> None:
         if _demo_mode():
             seeded = seed_demo_history()
             socketio.start_background_task(_demo_worker)
+        socketio.start_background_task(_stats_worker)
         logger.info(
             "Dashboard background services started (log=%s, replayed=%d, demo seeded=%d)",
             LOG_PATH,
@@ -280,31 +306,24 @@ def attacks():
 
 @app.get("/api/timeline")
 def timeline():
-    """Attack counts bucketed per minute, for the last ``minutes`` (default 30)."""
+    """Attack counts bucketed per minute, for the last ``minutes`` (default 30).
+
+    Served from the running aggregates, so every processed event counts, not
+    only the newest ``MAX_RECENT`` still held in the replay buffer.
+    """
     try:
         minutes = int(request.args.get("minutes", "30"))
     except ValueError:
         return jsonify(error="minutes must be an integer"), 400
-    if not 1 <= minutes <= 1440:
-        return jsonify(error="minutes must be between 1 and 1440"), 400
+    if not 1 <= minutes <= TIMELINE_MAX_MINUTES:
+        return jsonify(error=f"minutes must be between 1 and {TIMELINE_MAX_MINUTES}"), 400
+    return jsonify(_stats.timeline(minutes))
 
-    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
-    buckets = {now - timedelta(minutes=i): 0 for i in range(minutes - 1, -1, -1)}
-    with _recent_lock:
-        records = list(_recent)
-    for record in records:
-        timestamp = parse_timestamp(record.get("timestamp"))
-        if timestamp is None:
-            continue
-        bucket = timestamp.replace(second=0, microsecond=0)
-        if bucket in buckets:
-            buckets[bucket] += 1
-    return jsonify(
-        [
-            {"time": moment.strftime("%H:%M"), "count": count}
-            for moment, count in sorted(buckets.items())
-        ]
-    )
+
+@app.get("/api/stats")
+def stats():
+    """Totals, unique sources, top lists, last-60s rate and a 30-minute timeline."""
+    return jsonify(stats_snapshot())
 
 
 @socketio.on("connect")
