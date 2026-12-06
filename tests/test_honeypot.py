@@ -1,11 +1,25 @@
 from __future__ import annotations
 
 import json
+import socket
+import threading
+import time
 from pathlib import Path
 
 import paramiko
+import pytest
 
-from honeypot.server import ConnectionLimiter, FakeSSHServer, log_attack
+from honeypot.server import (
+    BANNER,
+    AttackLog,
+    ConnectionLimiter,
+    FakeSSHServer,
+    create_listener,
+    ensure_host_key,
+    log_attack,
+    normalize_ip,
+    serve,
+)
 
 
 def test_log_attack_writes_json_line(tmp_path):
@@ -26,6 +40,23 @@ def test_concurrent_connection_limit():
     assert limiter.acquire()
     limiter.release()
     limiter.release()
+
+
+def test_per_ip_limit_keeps_slots_for_other_sources():
+    limiter = ConnectionLimiter(10, per_ip=2)
+    assert limiter.acquire("198.51.100.1")
+    assert limiter.acquire("198.51.100.1")
+    assert not limiter.acquire("198.51.100.1")  # one scanner cannot hog the server
+    assert limiter.acquire("203.0.113.9")
+    limiter.release("198.51.100.1")
+    assert limiter.active("198.51.100.1") == 1
+    assert limiter.acquire("198.51.100.1")
+    for ip in ("198.51.100.1", "198.51.100.1", "203.0.113.9"):
+        limiter.release(ip)
+    assert limiter.active("198.51.100.1") == 0
+    # A refused per-IP acquire must not leak a global slot.
+    for _ in range(10):
+        assert limiter.acquire(f"192.0.2.{_}")
 
 
 def test_attempt_count_is_capped(tmp_path):
@@ -68,3 +99,116 @@ def test_valid_utf8_passwords_are_unchanged(tmp_path):
     server.check_auth_password("админ", "pässwörd")
     record = json.loads(log_path.read_text(encoding="utf-8"))
     assert (record["username"], record["password"]) == ("админ", "pässwörd")
+
+
+def test_normalize_ip_unwraps_ipv4_mapped_addresses():
+    assert normalize_ip("::ffff:203.0.113.7") == "203.0.113.7"
+    assert normalize_ip("2001:db8::1") == "2001:db8::1"
+    assert normalize_ip("203.0.113.7") == "203.0.113.7"
+    assert normalize_ip("not-an-ip") == "not-an-ip"
+
+
+def test_log_rotation_keeps_a_bounded_number_of_backups(tmp_path):
+    path = tmp_path / "attacks.jsonl"
+    log = AttackLog(path, max_bytes=200, backups=2)
+    for index in range(40):
+        log.write({"n": index, "pad": "x" * 20})
+    assert path.stat().st_size <= 200
+    assert (tmp_path / "attacks.jsonl.1").exists()
+    assert (tmp_path / "attacks.jsonl.2").exists()
+    assert not (tmp_path / "attacks.jsonl.3").exists()  # retention enforced
+    newest = [json.loads(line)["n"] for line in path.read_text().splitlines()]
+    previous = [
+        json.loads(line)["n"] for line in (tmp_path / "attacks.jsonl.1").read_text().splitlines()
+    ]
+    assert newest[-1] == 39
+    assert previous[-1] + 1 == newest[0]  # no record lost between files
+
+
+def test_rotation_is_off_by_default(tmp_path):
+    path = tmp_path / "attacks.jsonl"
+    log = AttackLog(path)
+    for index in range(100):
+        log.write({"n": index})
+    assert len(path.read_text().splitlines()) == 100
+    assert not (tmp_path / "attacks.jsonl.1").exists()
+
+
+def test_rotation_requires_a_backup():
+    with pytest.raises(ValueError, match="backup"):
+        AttackLog(Path("x.jsonl"), max_bytes=10, backups=0)
+
+
+def test_ipv6_listener_when_available():
+    if not socket.has_ipv6:
+        pytest.skip("no IPv6 support")
+    try:
+        listener = create_listener("::1", 0)
+    except OSError:
+        pytest.skip("IPv6 loopback unavailable")
+    with listener:
+        assert listener.family == socket.AF_INET6
+
+
+@pytest.fixture(scope="module")
+def host_key(tmp_path_factory):
+    return ensure_host_key(tmp_path_factory.mktemp("keys") / "ssh_host_rsa_key")
+
+
+@pytest.fixture
+def honeypot(tmp_path, host_key):
+    attack_log = AttackLog(tmp_path / "attacks.jsonl")
+    listener = create_listener("127.0.0.1", 0)
+    stop = threading.Event()
+    thread = threading.Thread(
+        target=serve,
+        kwargs={
+            "listener": listener,
+            "host_key": host_key,
+            "attack_log": attack_log,
+            "limiter": ConnectionLimiter(5, per_ip=5),
+            "timeout": 5.0,
+            "stop": stop,
+        },
+        daemon=True,
+    )
+    thread.start()
+    yield listener.getsockname()[1], attack_log.path
+    stop.set()
+    thread.join(timeout=5)
+    listener.close()
+    assert not thread.is_alive(), "serve() must stop when asked"
+
+
+def _wait_for_lines(path: Path, count: int, timeout: float = 10.0) -> list[dict]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.exists():
+            lines = path.read_text(encoding="utf-8").splitlines()
+            if len(lines) >= count:
+                return [json.loads(line) for line in lines]
+        time.sleep(0.05)
+    pytest.fail(f"expected {count} log lines in {path}")
+
+
+def test_real_ssh_client_attempts_are_recorded(honeypot):
+    port, log_path = honeypot
+    transport = paramiko.Transport(("127.0.0.1", port))
+    try:
+        transport.start_client(timeout=10)
+        assert transport.remote_version == BANNER
+        with pytest.raises(paramiko.AuthenticationException):
+            transport.auth_password("root", "toor")
+        # SSH servers (paramiko and OpenSSH alike) refuse a username change
+        # within one connection, so the second attempt keeps the username.
+        with pytest.raises(paramiko.AuthenticationException):
+            transport.auth_password("root", b"\xffpass")  # not valid UTF-8
+    finally:
+        transport.close()
+
+    first, second = _wait_for_lines(log_path, 2)
+    assert (first["username"], first["password"]) == ("root", "toor")
+    assert (second["username"], second["password"]) == ("root", "\\xffpass")
+    assert first["src_ip"] == "127.0.0.1"
+    assert first["success"] is False
+    assert first["client_version"].startswith("SSH-2.0-paramiko")

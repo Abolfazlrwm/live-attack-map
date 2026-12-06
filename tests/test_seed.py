@@ -60,6 +60,11 @@ def test_make_attack_can_pin_origin_coordinates():
     assert ipaddress.ip_address(record["src_ip"]).is_global
 
 
+def test_demo_records_carry_an_ssh_client_banner():
+    record = make_attack(random.Random(3))
+    assert record["client_version"].startswith("SSH-2.0-")
+
+
 def test_generate_history_is_chronological_and_reproducible():
     now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
     first = generate_history(25, 30, rng=random.Random(7), now=now)

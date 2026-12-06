@@ -76,6 +76,16 @@ PASSWORDS = [
     "12345",
     "P@ssw0rd",
 ]
+#: Client identification strings commonly recorded by SSH honeypots.
+CLIENT_VERSIONS = [
+    "SSH-2.0-Go",
+    "SSH-2.0-libssh_0.9.6",
+    "SSH-2.0-libssh2_1.10.0",
+    "SSH-2.0-OpenSSH_7.4",
+    "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6",
+    "SSH-2.0-paramiko_3.4.0",
+    "SSH-2.0-PuTTY_Release_0.80",
+]
 DEFAULT_LOG = Path("logs/attacks.jsonl")
 
 
@@ -114,6 +124,7 @@ def make_attack(rng: random.Random | None = None, origin: dict | None = None) ->
         "username": rng.choice(USERNAMES),
         "password": rng.choice(PASSWORDS),
         "success": False,
+        "client_version": rng.choice(CLIENT_VERSIONS),
         "country": city["country"],
         "country_code": city["country_code"],
         "city": city["city"],
