@@ -25,5 +25,7 @@ jobs:
           pip install pytest ruff
       - name: Lint
         run: ruff check .
+      - name: Check formatting
+        run: ruff format --check .
       - name: Test
         run: pytest -v

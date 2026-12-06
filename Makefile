@@ -1,4 +1,4 @@
-.PHONY: install run-honeypot run-dashboard seed test lint docker-up
+.PHONY: install run-honeypot run-dashboard seed test lint format docker-up
 
 install:
 	pip install -r requirements.txt
@@ -17,6 +17,11 @@ test:
 
 lint:
 	ruff check .
+	ruff format --check .
+
+format:
+	ruff format .
+	ruff check --fix .
 
 docker-up:
 	docker compose up --build

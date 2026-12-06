@@ -86,8 +86,4 @@ class LogTailer:
 
         *complete, remainder = self._buffer.split(b"\n")
         self._buffer = remainder
-        return [
-            line.decode("utf-8", errors="replace")
-            for line in complete
-            if line.strip()
-        ]
+        return [line.decode("utf-8", errors="replace") for line in complete if line.strip()]

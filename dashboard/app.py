@@ -31,7 +31,9 @@ if not _secret_key:
 app.config["SECRET_KEY"] = _secret_key
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
-_origins = [item.strip() for item in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if item.strip()]
+_origins = [
+    item.strip() for item in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if item.strip()
+]
 socketio = SocketIO(
     app,
     cors_allowed_origins=_origins or None,
@@ -168,7 +170,7 @@ def _demo_worker() -> None:
     pace = max(0.5, float(os.getenv("SEED_DRIP_SECONDS", "5")))
     while True:
         queue_record(_next_demo_record())
-        socketio.sleep(pace * random.uniform(0.4, 1.8))
+        socketio.sleep(pace * random.uniform(0.4, 1.8))  # noqa: S311 - pacing jitter, not crypto
 
 
 def start_background_services() -> None:
@@ -253,7 +255,10 @@ def timeline():
         if bucket in buckets:
             buckets[bucket] += 1
     return jsonify(
-        [{"time": moment.strftime("%H:%M"), "count": count} for moment, count in sorted(buckets.items())]
+        [
+            {"time": moment.strftime("%H:%M"), "count": count}
+            for moment, count in sorted(buckets.items())
+        ]
     )
 
 

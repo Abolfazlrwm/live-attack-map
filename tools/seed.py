@@ -16,12 +16,30 @@ from pathlib import Path
 CITIES = [
     {"country": "Russia", "country_code": "RU", "city": "Moscow", "lat": 55.7558, "lon": 37.6173},
     {"country": "China", "country_code": "CN", "city": "Shenzhen", "lat": 22.5431, "lon": 114.0579},
-    {"country": "Brazil", "country_code": "BR", "city": "Sao Paulo", "lat": -23.5505, "lon": -46.6333},
+    {
+        "country": "Brazil",
+        "country_code": "BR",
+        "city": "Sao Paulo",
+        "lat": -23.5505,
+        "lon": -46.6333,
+    },
     {"country": "Germany", "country_code": "DE", "city": "Berlin", "lat": 52.5200, "lon": 13.4050},
     {"country": "India", "country_code": "IN", "city": "New Delhi", "lat": 28.6139, "lon": 77.2090},
-    {"country": "Indonesia", "country_code": "ID", "city": "Jakarta", "lat": -6.2088, "lon": 106.8456},
+    {
+        "country": "Indonesia",
+        "country_code": "ID",
+        "city": "Jakarta",
+        "lat": -6.2088,
+        "lon": 106.8456,
+    },
     {"country": "Nigeria", "country_code": "NG", "city": "Lagos", "lat": 6.5244, "lon": 3.3792},
-    {"country": "South Korea", "country_code": "KR", "city": "Seoul", "lat": 37.5665, "lon": 126.9780},
+    {
+        "country": "South Korea",
+        "country_code": "KR",
+        "city": "Seoul",
+        "lat": 37.5665,
+        "lon": 126.9780,
+    },
     {"country": "Egypt", "country_code": "EG", "city": "Cairo", "lat": 30.0444, "lon": 31.2357},
     {"country": "Colombia", "country_code": "CO", "city": "Bogota", "lat": 4.7110, "lon": -74.0721},
     {"country": "Vietnam", "country_code": "VN", "city": "Hanoi", "lat": 21.0278, "lon": 105.8342},
@@ -29,10 +47,28 @@ CITIES = [
 ]
 
 USERNAMES = [
-    "root", "admin", "ubuntu", "oracle", "postgres", "user", "test", "pi", "guest", "support",
+    "root",
+    "admin",
+    "ubuntu",
+    "oracle",
+    "postgres",
+    "user",
+    "test",
+    "pi",
+    "guest",
+    "support",
 ]
 PASSWORDS = [
-    "123456", "password", "admin", "root", "toor", "1234", "qwerty", "letmein", "12345", "P@ssw0rd",
+    "123456",
+    "password",
+    "admin",
+    "root",
+    "toor",
+    "1234",
+    "qwerty",
+    "letmein",
+    "12345",
+    "P@ssw0rd",
 ]
 DEFAULT_LOG = Path("logs/attacks.jsonl")
 
@@ -46,7 +82,13 @@ def random_ip(rng: random.Random | None = None) -> str:
     """
     rng = rng or random
     while True:
-        ip = f"{rng.randint(1, 223)}.{rng.randint(0, 255)}.{rng.randint(0, 255)}.{rng.randint(1, 254)}"
+        octets = (
+            rng.randint(1, 223),
+            rng.randint(0, 255),
+            rng.randint(0, 255),
+            rng.randint(1, 254),
+        )
+        ip = ".".join(str(octet) for octet in octets)
         if ipaddress.ip_address(ip).is_global:
             return ip
 
@@ -74,13 +116,15 @@ def make_attack(rng: random.Random | None = None, origin: dict | None = None) ->
         "demo": True,
     }
     if origin is not None:
-        record.update({
-            "country": "Simulated",
-            "country_code": "SIM",
-            "city": "-",
-            "lat": float(origin["lat"]),
-            "lon": float(origin["lon"]),
-        })
+        record.update(
+            {
+                "country": "Simulated",
+                "country_code": "SIM",
+                "city": "-",
+                "lat": float(origin["lat"]),
+                "lon": float(origin["lon"]),
+            }
+        )
     return record
 
 
@@ -107,7 +151,12 @@ def seed_attacks(count: int = 60, log_path: Path = DEFAULT_LOG, spread_minutes: 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Seed demo attacks")
     parser.add_argument("--count", type=int, default=60)
-    parser.add_argument("--spread", type=int, default=30, help="scatter timestamps over the last N minutes (0 = now)")
+    parser.add_argument(
+        "--spread",
+        type=int,
+        default=30,
+        help="scatter timestamps over the last N minutes (0 = now)",
+    )
     parser.add_argument("--log", type=Path, default=DEFAULT_LOG)
     args = parser.parse_args()
     written = seed_attacks(args.count, args.log, spread_minutes=args.spread)

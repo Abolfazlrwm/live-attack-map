@@ -89,7 +89,9 @@ def test_geolocate_fallback(monkeypatch):
 def test_geolocate_provider_failure_is_unknown(monkeypatch):
     # ipwho.is answers {"success": false, ...} instead of raising on bad input
     monkeypatch.setattr(
-        geo.requests, "get", lambda *a, **k: FakeResponse({"success": False, "message": "Invalid IP"})
+        geo.requests,
+        "get",
+        lambda *a, **k: FakeResponse({"success": False, "message": "Invalid IP"}),
     )
     assert geo.geolocate("8.8.4.4") == geo.UNKNOWN
 

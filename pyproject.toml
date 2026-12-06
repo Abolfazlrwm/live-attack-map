@@ -47,6 +47,32 @@ version = { attr = "dashboard.__version__" }
 line-length = 100
 target-version = "py310"
 
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # import sorting
+    "B",    # flake8-bugbear: likely bugs and design problems
+    "UP",   # pyupgrade: modern syntax for the supported Python range
+    "S",    # flake8-bandit: security smells
+    "SIM",  # flake8-simplify
+    "C4",   # flake8-comprehensions
+    "PT",   # flake8-pytest-style
+    "RUF",  # ruff-specific checks
+]
+ignore = [
+    # Both servers exist to accept connections from the network; binding to all
+    # interfaces is their documented default and is overridable by flag/env.
+    "S104",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert by design and use throwaway credentials, temp paths and processes.
+"tests/**" = ["S101", "S105", "S106", "S108", "S311", "S603", "S607"]
+# Synthetic demo traffic only needs statistical randomness, never secrecy.
+"tools/seed.py" = ["S311"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

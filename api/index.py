@@ -25,7 +25,7 @@ if str(_ROOT) not in sys.path:
 
 # Serverless filesystems are read-only outside ``/tmp`` and ``LOG_PATH`` is
 # read once at import time, so the writable path must be set first.
-os.environ.setdefault("LOG_PATH", "/tmp/attacks.jsonl")
+os.environ.setdefault("LOG_PATH", "/tmp/attacks.jsonl")  # noqa: S108 - per-instance sandbox
 
 
 def _seed_demo_log() -> None:
@@ -47,4 +47,4 @@ _seed_demo_log()
 
 # SocketIO(app) installed a Socket.IO middleware on ``app.wsgi_app``, so this
 # Flask app serves the ``/socket.io`` handshake and every REST route itself.
-from dashboard.app import app  # noqa: F401  (WSGI entry point, looked up by name)
+from dashboard.app import app  # noqa: E402, F401  (WSGI entry point, imported after env setup)
