@@ -115,3 +115,125 @@ def test_is_public_ip():
     assert not geo.is_public_ip("192.168.1.10")
     assert not geo.is_public_ip("127.0.0.1")
     assert not geo.is_public_ip("not-an-ip")
+    assert not geo.is_public_ip("224.0.0.251")  # multicast is not an attacker
+    assert geo.is_public_ip("2606:4700:4700::1111")
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1_000.0
+
+    def __call__(self):
+        return self.now
+
+
+class ScriptedProvider:
+    """A provider whose answers are queued per call and whose calls are counted."""
+
+    name = "scripted"
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    def lookup(self, ip, timeout):
+        self.calls.append(ip)
+        answer = self.answers.pop(0) if self.answers else {"country": "Chile", "lat": 1, "lon": 2}
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def test_failures_are_cached_briefly_not_for_a_day():
+    # Regression: a transient failure used to pin "Unknown" for 24 hours.
+    clock = FakeClock()
+    provider = ScriptedProvider(geo.GeoLookupError("no data", outage=False))
+    locator = geo.Geolocator(provider, clock=clock)
+
+    assert locator.lookup("8.8.8.8")["country"] == "Unknown"
+    clock.now += geo.FAILURE_TTL_SECONDS - 1
+    assert locator.lookup("8.8.8.8")["country"] == "Unknown"
+    assert provider.calls == ["8.8.8.8"]  # still served from the negative cache
+
+    clock.now += 2
+    assert locator.lookup("8.8.8.8")["country"] == "Chile"
+    assert provider.calls == ["8.8.8.8", "8.8.8.8"]
+
+
+def test_successful_answers_are_cached_for_the_full_ttl():
+    clock = FakeClock()
+    provider = ScriptedProvider()
+    locator = geo.Geolocator(provider, clock=clock)
+    locator.lookup("8.8.8.8")
+    clock.now += geo.CACHE_TTL_SECONDS - 1
+    locator.lookup("8.8.8.8")
+    assert len(provider.calls) == 1
+    clock.now += 2
+    locator.lookup("8.8.8.8")
+    assert len(provider.calls) == 2
+
+
+def test_outage_pauses_lookups_with_exponential_backoff():
+    clock = FakeClock()
+    provider = ScriptedProvider(
+        geo.GeoLookupError("timeout", outage=True),
+        geo.GeoLookupError("timeout", outage=True),
+    )
+    locator = geo.Geolocator(provider, clock=clock)
+
+    assert locator.lookup("1.1.1.1")["country"] == "Unknown"
+    assert locator.suspended
+    # Other addresses are not sent while the provider is down...
+    assert locator.lookup("9.9.9.9")["country"] == "Unknown"
+    assert provider.calls == ["1.1.1.1"]
+
+    # ...and are retried (not negatively cached) once the window passes.
+    clock.now += geo.BACKOFF_INITIAL_SECONDS + 0.1
+    assert locator.lookup("9.9.9.9")["country"] == "Unknown"  # second outage
+    clock.now += geo.BACKOFF_INITIAL_SECONDS + 0.1
+    assert locator.suspended  # the window doubled
+    clock.now += geo.BACKOFF_INITIAL_SECONDS
+    assert locator.lookup("8.8.4.4")["country"] == "Chile"
+    assert not locator.suspended
+    assert locator.counters["suspended"] == 1
+
+
+def test_answer_without_data_is_not_treated_as_an_outage():
+    provider = ScriptedProvider(geo.GeoLookupError("reserved range", outage=False))
+    locator = geo.Geolocator(provider, clock=FakeClock())
+    locator.lookup("8.8.8.8")
+    assert not locator.suspended
+    assert locator.lookup("1.1.1.1")["country"] == "Chile"
+
+
+def test_cache_evicts_the_least_recently_used_address():
+    provider = ScriptedProvider()
+    locator = geo.Geolocator(provider, max_entries=2, clock=FakeClock())
+    locator.lookup("1.1.1.1")
+    locator.lookup("8.8.8.8")
+    locator.lookup("1.1.1.1")  # refresh: 8.8.8.8 becomes the eviction candidate
+    locator.lookup("9.9.9.9")
+    provider.calls.clear()
+    locator.lookup("1.1.1.1")
+    locator.lookup("8.8.8.8")
+    assert provider.calls == ["8.8.8.8"]
+
+
+def test_provider_coordinates_are_validated():
+    provider = ScriptedProvider(
+        {"country": "Atlantis", "lat": "55.7", "lon": 37.6},
+        {"country": "Nowhere", "lat": 91.0, "lon": 0.0},
+        {"country": "Inf", "lat": float("inf"), "lon": 1.0},
+    )
+    locator = geo.Geolocator(provider, clock=FakeClock())
+    for ip in ("1.1.1.1", "8.8.8.8", "9.9.9.9"):
+        result = locator.lookup(ip)
+        assert (result["lat"], result["lon"]) == (None, None)
+
+
+def test_ipwhois_accepts_a_string_asn(monkeypatch):
+    payload = _ipwho_payload(connection={"asn": "13335", "isp": "Cloudflare"})
+    monkeypatch.setattr(geo.requests, "get", lambda *a, **k: FakeResponse(payload))
+    result = geo.geolocate("1.1.1.1")
+    assert result["asn"] == "AS13335"
+    assert result["org"] == "Cloudflare"
