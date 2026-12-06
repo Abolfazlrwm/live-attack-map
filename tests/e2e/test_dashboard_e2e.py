@@ -97,6 +97,17 @@ def protected_server(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
+def private_offline_server(tmp_path_factory):
+    with _dashboard(
+        tmp_path_factory.mktemp("private"),
+        BASEMAP="offline",
+        CREDENTIAL_DISPLAY="hidden",
+        MASK_SOURCE_IPS="1",
+    ) as base_url:
+        yield base_url
+
+
+@pytest.fixture(scope="module")
 def browser():
     with sync_api.sync_playwright() as playwright:
         channel = os.getenv("E2E_BROWSER_CHANNEL") or None
@@ -153,11 +164,27 @@ def test_dashboard_goes_live_under_the_strict_csp(page):
     assert _real_problems(page) == []
     assert page.locator(".leaflet-container").count() == 1
     assert page.locator("#timeline-chart").count() == 1
+    assert page.locator("#demo-badge").is_visible()
+    first_time = page.locator("#feed .row .t").first.text_content()
+    assert len(first_time) == 8
+    assert first_time.count(":") == 2  # HH:MM:SS (UTC)
+    page.wait_for_function("document.querySelectorAll('#top-clients li .v').length > 0")
 
     screenshot_dir = os.getenv("E2E_SCREENSHOT_DIR")
     if screenshot_dir:
         page.wait_for_timeout(2500)
         page.screenshot(path=str(Path(screenshot_dir) / "dashboard.png"))
+
+
+def test_export_link_downloads_csv(page, server):
+    _wait_until_live(page)
+    with page.expect_download() as download_info:
+        page.locator("a[href='/api/export?format=csv']").click()
+    download = download_info.value
+    assert download.suggested_filename.startswith("attacks-")
+    assert download.suggested_filename.endswith(".csv")
+    header = Path(download.path()).read_text(encoding="utf-8").splitlines()[0]
+    assert header.startswith("timestamp,src_ip,src_port,username,password")
 
 
 def test_map_click_launches_a_simulated_attack_in_demo_mode(page):
@@ -196,4 +223,35 @@ def test_protected_dashboard_streams_with_credentials(browser, protected_server)
     _wait_until_live(page)
     page.wait_for_function("document.querySelectorAll('#feed .row').length > 0", timeout=20_000)
     assert _real_problems(page) == []
+    context.close()
+
+
+def test_offline_private_mode_makes_no_third_party_requests(browser, private_offline_server):
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    page = context.new_page()
+    external = []
+    page.on(
+        "request",
+        lambda request: (
+            external.append(request.url)
+            if not request.url.startswith(private_offline_server)
+            else None
+        ),
+    )
+    page.goto(private_offline_server)
+    _wait_until_live(page)
+    page.wait_for_function("document.body.classList.contains('offline-basemap')")
+    # Natural Earth country outlines drawn as vector paths, no tiles at all.
+    page.wait_for_function(
+        "document.querySelectorAll('.leaflet-overlay-pane path').length > 100", timeout=20_000
+    )
+    page.wait_for_function("document.querySelectorAll('#feed .row').length > 0", timeout=20_000)
+    assert external == []
+    assert page.locator("#passwords-panel").is_hidden()
+    assert page.locator("#feed .row .cred i").count() == 0  # no password reaches the DOM
+    assert page.locator("#feed .row .ip").first.text_content().endswith("/24")
+    screenshot_dir = os.getenv("E2E_SCREENSHOT_DIR")
+    if screenshot_dir:
+        page.wait_for_timeout(2500)
+        page.screenshot(path=str(Path(screenshot_dir) / "dashboard-offline.png"))
     context.close()

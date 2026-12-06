@@ -35,6 +35,7 @@ from .metrics import Metric, render
 from .privacy import PrivacyPolicy
 from .records import has_coordinates, normalize_record, parse_timestamp
 from .security import (
+    TILE_ORIGINS,
     AuthVerdict,
     BasicAuthGate,
     TokenBucket,
@@ -109,7 +110,10 @@ _EVENT_ID_KEY = secrets.token_bytes(16)
 _clients_lock = threading.Lock()
 _connected_clients = 0
 _security_headers = security_headers(
-    content_security_policy(frame_ancestors=settings.frame_ancestors)
+    content_security_policy(
+        frame_ancestors=settings.frame_ancestors,
+        tile_origins=TILE_ORIGINS if settings.basemap == "tiles" else (),
+    )
 )
 
 
@@ -402,6 +406,7 @@ def config():
         credentials=_privacy.credentials,
         mask_ips=_privacy.mask_ips,
         geo_provider=geo.get_geolocator().provider.name,
+        basemap=settings.basemap,
     )
 
 
@@ -503,7 +508,13 @@ def metrics():
 
 
 @socketio.on("connect")
-def on_connect():
+def on_connect(auth=None):
+    """Replay history to the new client only, then let it follow the stream.
+
+    Clients that send ``auth={"protocol": 2}`` (the bundled dashboard) get one
+    ``history`` batch plus a ``stats`` snapshot. Any other client keeps the
+    documented behaviour: history replayed as individual ``attack`` events.
+    """
     global _connected_clients
     if _auth.enabled and _auth.check(*_authorization(), _client_address()) is not (
         AuthVerdict.ALLOWED
@@ -518,6 +529,10 @@ def on_connect():
         history = list(_recent)
     # ``emit`` applies to the current client only. Broadcasting history here
     # would duplicate every old event for every already-connected visitor.
+    if isinstance(auth, dict) and auth.get("protocol") == 2:
+        emit("history", history, to=sid)
+        emit("stats", stats_snapshot(), to=sid)
+        return
     for record in history:
         emit("attack", record, to=sid)
 

@@ -61,6 +61,24 @@ ASSETS: list[dict] = [
         },
     },
     {
+        # Natural Earth 1:110m country polygons (public domain) as TopoJSON:
+        # the built-in offline basemap when tiles are blocked or unreachable.
+        "package": "world-atlas",
+        "version": "2.0.2",
+        "files": {
+            "package/countries-110m.json": "world-atlas/countries-110m.json",
+            "package/LICENSE": "world-atlas/LICENSE",
+        },
+    },
+    {
+        "package": "topojson-client",
+        "version": "3.1.0",
+        "files": {
+            "package/dist/topojson-client.min.js": "topojson-client/topojson-client.min.js",
+            "package/LICENSE": "topojson-client/LICENSE",
+        },
+    },
+    {
         "package": "@fontsource-variable/inter",
         "version": "5.3.1",
         "files": {

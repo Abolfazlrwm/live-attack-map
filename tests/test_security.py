@@ -133,7 +133,19 @@ def test_first_party_js_has_no_dangerous_sinks(path):
         "new Function",
     ):
         assert sink not in source, f"{path.name} uses {sink}"
-    assert "textContent" in source
+
+
+def test_dom_code_writes_text_with_text_content():
+    assert "textContent" in (STATIC / "js" / "app.js").read_text(encoding="utf-8")
+
+
+def test_offline_basemap_policy_allows_no_third_party_images():
+    policy = content_security_policy(tile_origins=())
+    assert "img-src 'self' data:;" in policy
+    assert "arcgisonline" not in policy
+    assert Settings.from_env({"BASEMAP": "offline"}).basemap == "offline"
+    with pytest.raises(ConfigError, match="BASEMAP"):
+        Settings.from_env({"BASEMAP": "satellite"})
 
 
 def test_frame_ancestors_is_validated_and_applied():

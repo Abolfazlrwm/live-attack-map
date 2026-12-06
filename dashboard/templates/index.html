@@ -4,17 +4,20 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="Live map of SSH brute-force attempts captured by a honeypot">
+<meta name="color-scheme" content="dark">
 <title>Live Attack Map — SSH Intrusion Telemetry</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23F0A63F' stroke-width='2.5'/%3E%3Cpath d='M16 2v6M16 24v6M2 16h6M24 16h6' stroke='%23F0A63F' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23FF5C45'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="{{ asset('vendor/leaflet/leaflet.css') }}">
 <link rel="stylesheet" href="{{ asset('css/fonts.css') }}">
 <link rel="stylesheet" href="{{ asset('css/app.css') }}">
 <script src="{{ asset('vendor/leaflet/leaflet.js') }}" defer></script>
+<script src="{{ asset('vendor/topojson-client/topojson-client.min.js') }}" defer></script>
 <script src="{{ asset('vendor/socket.io/socket.io.min.js') }}" defer></script>
 <script src="{{ asset('vendor/chart.js/chart.umd.min.js') }}" defer></script>
+<script src="{{ asset('js/core.js') }}" defer></script>
 <script src="{{ asset('js/app.js') }}" defer></script>
 </head>
-<body>
+<body data-world-atlas="{{ asset('vendor/world-atlas/countries-110m.json') }}">
 
 <header>
   <div class="mark" aria-hidden="true">
@@ -28,22 +31,28 @@
     <h1><b>LIVE</b> ATTACK MAP</h1>
     <div class="sub">SSH intrusion telemetry</div>
   </div>
-  <div class="rule"></div>
+  <div class="rule" aria-hidden="true"></div>
   <div class="clock"><span id="clock">--:--:--</span><small>UTC</small></div>
+  <span class="badge" id="demo-badge" hidden title="Synthetic demo traffic is being generated (SEED_DEMO). Demo events are not real attacks.">DEMO DATA</span>
   <div class="spacer"></div>
+  <nav class="export" aria-label="Export recent events">
+    <span class="elabel" aria-hidden="true">Export</span>
+    <a class="btn" href="/api/export?format=csv" download title="Download recent events as CSV">CSV</a>
+    <a class="btn" href="/api/export?format=json" download title="Download recent events as JSON">JSON</a>
+  </nav>
   <button class="btn" id="hold" type="button" aria-pressed="false" title="Freeze the live map and feed (shortcut: H)">HOLD</button>
-  <div class="link" id="link"><span class="led"></span><span id="link-label">LINK DOWN</span></div>
+  <div class="link down" id="link" role="status" aria-live="polite"><span class="led" aria-hidden="true"></span><span id="link-label">LINK DOWN</span></div>
   <div class="ver" id="ver">v—</div>
 </header>
 
 <main>
-  <div id="map">
+  <div id="map" role="region" aria-label="World map of attack origins">
     <div id="simhint">Interactive demo — click the map to launch an attack from there</div>
     <div id="toasts" aria-live="polite"></div>
     <div class="boot" id="boot"><span class="bled"></span>ESTABLISHING LINK<span class="bdots"><i>.</i><i>.</i><i>.</i></span></div>
   </div>
 
-  <aside>
+  <aside aria-label="Attack statistics">
     <section>
       <div class="stats">
         <div class="stat"><span class="lbl">Total events</span><span class="num zero" id="total">0</span></div>
@@ -53,14 +62,14 @@
       </div>
       <div class="pressure">
         <span class="plbl">Threat pressure</span>
-        <div class="pseg"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="pseg" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <span class="pword" id="plevel" data-l="0">IDLE</span>
       </div>
     </section>
 
     <section>
-      <h2>Attacks per minute · 30m <span class="tail"></span></h2>
-      <div class="chartbox"><canvas id="timeline-chart"></canvas></div>
+      <h2>Attacks per minute · 30m UTC <span class="tail"></span></h2>
+      <div class="chartbox"><canvas id="timeline-chart" role="img" aria-label="Bar chart of attacks per minute over the last 30 minutes"></canvas></div>
     </section>
 
     <div class="lists">
@@ -70,16 +79,21 @@
         <div class="gap"></div>
         <h2>Targeted accounts <span class="tail"></span></h2>
         <ul id="top-users"></ul>
+        <div id="passwords-panel">
+          <div class="gap"></div>
+          <h2><span id="passwords-title">Passwords attempted</span> <span class="tail"></span></h2>
+          <ul id="top-passwords"></ul>
+        </div>
         <div class="gap"></div>
-        <h2>Passwords attempted <span class="tail"></span></h2>
-        <ul id="top-passwords"></ul>
+        <h2>SSH clients <span class="tail"></span></h2>
+        <ul id="top-clients"></ul>
       </section>
     </div>
 
     <div class="feedwrap">
-      <section class="feedhead"><h2>Live feed <span class="tail"></span></h2></section>
-      <div class="feed" id="feed"><div class="empty">— waiting for the first attempt —</div></div>
-      <footer>geo: ipwho.is · tiles: esri dark gray · stream: socket.io<br>run your own: <a href="https://github.com/Abolfazlrwm/live-attack-map" rel="noopener">github.com/Abolfazlrwm/live-attack-map</a></footer>
+      <section class="feedhead"><h2>Live feed · UTC <span class="tail"></span></h2></section>
+      <div class="feed" id="feed" role="log" aria-live="off" aria-label="Most recent authentication attempts"><div class="empty">— waiting for the first attempt —</div></div>
+      <footer>geo: <span id="geo-source">ipwho.is</span> · tiles: <span id="tile-source">esri dark gray</span> · stream: socket.io<br>run your own: <a href="https://github.com/Abolfazlrwm/live-attack-map" rel="noopener">github.com/Abolfazlrwm/live-attack-map</a></footer>
     </div>
   </aside>
 </main>

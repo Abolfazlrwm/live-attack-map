@@ -95,6 +95,34 @@ def test_history_is_emitted_only_to_new_client():
     second.disconnect()
 
 
+def test_protocol_2_clients_get_one_history_batch_and_a_stats_snapshot():
+    for index in range(3):
+        app_module.queue_record(_record(username=f"user{index}"))
+
+    client = socketio.test_client(app, auth={"protocol": 2})
+    received = client.get_received()
+    names = [item["name"] for item in received]
+    assert names == ["history", "stats"]  # no per-event replay storm
+    history = received[0]["args"][0]
+    assert [record["username"] for record in history] == ["user0", "user1", "user2"]
+    assert all(record["id"] for record in history)
+    assert received[1]["args"][0]["total"] == 3
+
+    # Live events still arrive individually afterwards.
+    app_module.queue_record(_record(username="live"))
+    live = [item for item in client.get_received() if item["name"] == "attack"]
+    assert [item["args"][0]["username"] for item in live] == ["live"]
+    client.disconnect()
+
+
+def test_dashboard_page_has_the_new_panels():
+    html = app.test_client().get("/").get_data(as_text=True)
+    for element in ('id="top-clients"', 'id="demo-badge"', 'id="passwords-panel"', 'role="log"'):
+        assert element in html
+    assert "/api/export?format=csv" in html
+    assert 'data-world-atlas="/static/vendor/world-atlas/countries-110m.json?v=' in html
+
+
 def test_frontend_has_no_untrusted_innerhtml_sink():
     # The client script moved out of the template into static/js; check both.
     dashboard = Path(app_module.__file__).parent

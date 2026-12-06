@@ -20,6 +20,7 @@ from .security import parse_frame_ancestors
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
+BASEMAPS = ("tiles", "offline")
 MIN_PASSWORD_LENGTH = 8
 
 
@@ -166,6 +167,8 @@ class Settings:
     geoip_asn_db: Path | None = None
     #: Serve Prometheus metrics at /metrics.
     metrics_enabled: bool = False
+    #: "tiles" (Esri, falls back to the built-in map if unreachable) or "offline".
+    basemap: str = "tiles"
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -223,6 +226,7 @@ class Settings:
             geoip_city_db=Path(city_db) if city_db else None,
             geoip_asn_db=Path(asn_db) if asn_db else None,
             metrics_enabled=env.flag("METRICS_ENABLED", default=False),
+            basemap=env.choice("BASEMAP", cls.basemap, BASEMAPS),
         )
 
     def __repr__(self) -> str:

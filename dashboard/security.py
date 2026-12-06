@@ -55,13 +55,19 @@ def parse_frame_ancestors(value: str | None) -> str | None:
     return " ".join(tokens)
 
 
-def content_security_policy(*, frame_ancestors: str | None = None) -> str:
-    """The dashboard's CSP header value."""
+def content_security_policy(
+    *, frame_ancestors: str | None = None, tile_origins: tuple[str, ...] = TILE_ORIGINS
+) -> str:
+    """The dashboard's CSP header value.
+
+    ``tile_origins`` is empty when ``BASEMAP=offline``: the page then makes no
+    third-party request of any kind.
+    """
     directives = [
         "default-src 'self'",
         "script-src 'self'",
         "style-src 'self'",
-        "img-src 'self' data: " + " ".join(TILE_ORIGINS),
+        " ".join(["img-src 'self' data:", *tile_origins]),
         "font-src 'self'",
         "connect-src 'self'",
         "object-src 'none'",
