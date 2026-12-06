@@ -1,10 +1,14 @@
-"""Real-time attack dashboard: follows the honeypot log and streams events."""
+"""Real-time attack dashboard: follows the honeypot log and streams events.
+
+Configuration is read once from the environment (see :mod:`dashboard.config`);
+an invalid value raises :class:`~dashboard.config.ConfigError` naming the
+variable before any socket is opened.
+"""
 
 from __future__ import annotations
 
 import json
 import logging
-import os
 import queue
 import random
 import secrets
@@ -13,40 +17,37 @@ import time
 from collections import deque
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request
 from flask_socketio import SocketIO, emit
 
 from . import __version__
+from .config import Settings, demo_mode_enabled
 from .geo import geolocate, is_public_ip
 from .tailer import LogTailer, read_tail
 
 logger = logging.getLogger(__name__)
 
+settings = Settings.from_env()
+
 app = Flask(__name__)
-_secret_key = os.getenv("SECRET_KEY", "").strip()
-if not _secret_key:
-    _secret_key = secrets.token_hex(32)
+if not settings.secret_key:
     logger.warning("SECRET_KEY is unset; using an ephemeral key (sessions will not persist)")
-app.config["SECRET_KEY"] = _secret_key
+app.config["SECRET_KEY"] = settings.secret_key or secrets.token_hex(32)
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
 
-_origins = [
-    item.strip() for item in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if item.strip()
-]
 socketio = SocketIO(
     app,
-    cors_allowed_origins=_origins or None,
+    cors_allowed_origins=list(settings.cors_allowed_origins) or None,
     async_mode="threading",
 )
 
-LOG_PATH = Path(os.getenv("LOG_PATH", "logs/attacks.jsonl"))
-MAX_RECENT = max(50, min(int(os.getenv("MAX_RECENT", "500")), 5000))
+LOG_PATH = settings.log_path
+MAX_RECENT = settings.max_recent
 TARGET = {
-    "lat": float(os.getenv("TARGET_LAT", "35.6892")),
-    "lon": float(os.getenv("TARGET_LON", "51.3890")),
-    "label": os.getenv("TARGET_LABEL", "Honeypot"),
+    "lat": settings.target_lat,
+    "lon": settings.target_lon,
+    "label": settings.target_label,
 }
 
 _recent: deque[dict] = deque(maxlen=MAX_RECENT)
@@ -168,7 +169,7 @@ def _tail_worker() -> None:
 
 def _demo_mode() -> bool:
     """True when SEED_DEMO asks for the synthetic traffic stream."""
-    return os.getenv("SEED_DEMO", "").lower() in {"1", "true", "yes"}
+    return demo_mode_enabled()
 
 
 def _next_demo_record(origin: dict | None = None) -> dict:
@@ -184,7 +185,7 @@ def _demo_worker() -> None:
     The pace jitters around SEED_DRIP_SECONDS so the map feels organic instead
     of metronome-regular.
     """
-    pace = max(0.5, float(os.getenv("SEED_DRIP_SECONDS", "5")))
+    pace = settings.seed_drip_seconds
     while True:
         queue_record(_next_demo_record())
         socketio.sleep(pace * random.uniform(0.4, 1.8))  # noqa: S311 - pacing jitter, not crypto
@@ -332,21 +333,20 @@ def on_disconnect() -> None:
 
 
 def main() -> None:
-    host = os.getenv("HOST", "0.0.0.0")
-    port = int(os.getenv("PORT", "8080"))
-    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
-    seed_demo = _demo_mode()
-    if seed_demo:
+    logging.basicConfig(level=settings.log_level)
+    if _demo_mode():
         from tools.seed import seed_attacks
 
         seed_attacks(
-            count=int(os.getenv("SEED_COUNT", "60")),
+            count=settings.seed_count,
             log_path=LOG_PATH,
-            spread_minutes=int(os.getenv("SEED_SPREAD", "30")),
+            spread_minutes=settings.seed_spread_minutes,
         )
     start_background_services()
-    logger.info("Dashboard listening on http://%s:%s", host, port)
-    socketio.run(app, host=host, port=port, debug=False, allow_unsafe_werkzeug=True)
+    logger.info("Dashboard listening on http://%s:%s", settings.host, settings.port)
+    socketio.run(
+        app, host=settings.host, port=settings.port, debug=False, allow_unsafe_werkzeug=True
+    )
 
 
 if __name__ == "__main__":

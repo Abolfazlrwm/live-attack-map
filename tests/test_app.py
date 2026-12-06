@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from dashboard import __version__
 from dashboard import app as app_module
@@ -94,7 +95,7 @@ def test_history_is_emitted_only_to_new_client():
 
 
 def test_frontend_has_no_untrusted_innerhtml_sink():
-    source = (app_module.Path(app_module.__file__).parent / "templates" / "index.html").read_text()
+    source = (Path(app_module.__file__).parent / "templates" / "index.html").read_text()
     assert "innerHTML" not in source
     assert "insertAdjacentHTML" not in source
     assert "textContent" in source
