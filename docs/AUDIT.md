@@ -1,0 +1,64 @@
+# Engineering audit — v2.1.0 → v2.2.0
+
+Audit of `main` at `bb5d2f2` (v2.1.0 plus the unreleased redesign), December 2026.
+Each defect was reproduced on the unmodified code before it was fixed; the fix
+commit carries a regression test. Severity: **H** high, **M** medium, **L** low.
+
+## Correctness and data integrity
+
+| # | Sev | Finding (evidence on 2.1.0) | Resolution |
+|---|---|---|---|
+| 1 | H | Start-up replay published history **newest-first**: buffer `['u2','u1','u0']`, `/api/attacks?limit=1` returned the oldest record, feed showed oldest rows on top, a full buffer evicted the newest history | Chronological replay via `LogTailer.prime()` |
+| 2 | M | History load and tailer start used different end-of-file positions: records written during start-up were dropped | Shared byte offset; delivered exactly once |
+| 3 | H | Demo seeding appended 60 synthetic rows to `LOG_PATH` — the **real honeypot log** in Compose — on every restart (61 lines after one restart, 60 fake); Promtail shipped them to Loki as real attacks | Demo history published in memory only |
+| 4 | H | `SEED_DEMO` seeded **nothing** under gunicorn (Docker/Render): seeding lived in `main()` only | Seeding in `start_background_services()` |
+| 5 | M | Timeline and totals limited to `MAX_RECENT`: 900 attacks in 30 min reported as 500; "Total events" froze at 500 | Server-side bounded aggregates (`stats.py`) |
+| 6 | M | Failed geolocation cached for 86 400 s (docstring: "briefly"); outages produced one failing request per new address | 5-min negative cache, exponential back-off |
+| 7 | M | Non-UTF-8 passwords logged as Python repr `b'\xffpass'` | `\xNN` escapes, byte-exact |
+| 8 | M | `MAX_RECENT=lots` crashed the import with a bare `ValueError`; `TARGET_LAT=91`, `PORT=0` accepted | Validated `Settings` with named errors |
+| 9 | M | Tail/demo workers died on any non-`OSError` exception while the UI kept showing LINK LIVE | Workers log and continue |
+| 10 | M | Unvalidated log records: non-numeric `lat` reached Leaflet as `NaN`; unbounded fields broadcast to every viewer | `records.normalize_record()` |
+| 11 | H | Wheel shipped **no template and no `tools/`**: installed dashboards answered `/` with `TemplateNotFound` and crashed in demo mode (also affects the v2.1.0 release asset) | Package data + generator moved into the package |
+| 12 | L | A log that existed at start-up, was deleted and re-created skipped its first records | Missing file resets the tailer to read from start |
+| 13 | L | `ipaddress.is_global` is true for some multicast addresses, which could be sent to the provider | Explicit multicast exclusion |
+| 14 | L | Feed in local time beside a UTC clock and UTC chart axis | Feed in UTC |
+
+## Security
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 15 | H | Leaflet, Socket.IO client and Chart.js loaded from three CDNs **without SRI**; fonts from Google Fonts; no CSP or security headers | Vendored, hash-checked assets; strict CSP + headers |
+| 16 | H | Real deployments published every captured credential and attacker IP to anyone with the URL; no access control or redaction existed (README acknowledged it) | Optional Basic auth with lockout; `CREDENTIAL_DISPLAY`, `MASK_SOURCE_IPS` |
+| 17 | M | Demo `simulate` limit was per socket: N sockets → N× rate | Global token bucket |
+| 18 | M | Client-controlled address (via `X-Forwarded-For`) logged unsanitised (CodeQL `py/log-injection`) | Control characters stripped |
+| 19 | L | Honeypot set `SO_REUSEADDR` on Windows, where it permits port hijacking | `socket.create_server` semantics |
+| 20 | L | A single scanner could occupy every connection slot | `--max-per-ip` (default 10) |
+| — | info | CodeQL `py/clear-text-storage-sensitive-data` on the attack log | By design (attacker-submitted credentials); dismissed with justification, exposure controlled by #16 |
+
+`pip-audit` reported no known vulnerabilities in the dependency set before or after.
+
+## Performance
+
+| # | Finding | Measurement / resolution |
+|---|---|---|
+| 21 | Start-up read the whole log line by line | 189 MB / 1 M lines: **1776 ms → 5.2 ms** (backwards tail read, identical output) |
+| 22 | Connect replay animated every history event (≤ 500 beams + 500 `setInterval` timers) and rebuilt three top lists per event | One `history` batch, one render, 6 animations |
+| 23 | One timer per animation; background tabs accumulated animations | Single `requestAnimationFrame` loop; nothing starts while hidden; 24 concurrent flights max |
+| 24 | Geolocation cache eviction scanned all 10 000 entries per insert once full | `OrderedDict` LRU, O(1) |
+
+## Reliability, operations and quality
+
+| # | Finding | Resolution |
+|---|---|---|
+| 25 | Compose ran the dashboard on the Werkzeug dev server (`allow_unsafe_werkzeug`) | Image default (gunicorn) |
+| 26 | Unpinned dependencies; Docker builds not reproducible | `requirements-lock.txt` (with 3.10 markers) |
+| 27 | Whole `/app` writable by the container user | Only `logs/` and `data/` writable |
+| 28 | CI: lint + unit tests on 3.10–3.12 only; formatting drifted in 4 files | Format check, 3.10–3.14, coverage ≥ 90 %, JS, browser, audit, wheel, Docker, CodeQL |
+| 29 | Secondary text 2.7–3.0:1 contrast (WCAG AA needs 4.5:1) | 4.7–5.2:1 |
+| 30 | Offline map drew Russia/Fiji/Antarctica as full-width bands (antimeridian) — found while building the fallback | `flattenRing()` |
+| 31 | `requestAnimationFrame` timestamps can precede `performance.now()`: negative progress threw in Leaflet — found by the browser tests | Clamped progress |
+
+## Deployment note
+
+The Render demo (`live-attack-map-demo.onrender.com`) reported version 1.0.1 at audit
+time: it is not redeployed from `main` automatically and needs a manual deploy.
