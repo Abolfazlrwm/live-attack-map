@@ -32,6 +32,8 @@ services:
       TARGET_LABEL: Honeypot
       SEED_DEMO: "1"
       SEED_COUNT: "60"
+      # Aggregate counters for the optional monitoring stack (no raw events).
+      METRICS_ENABLED: "1"
     volumes:
       - ./logs:/app/logs
     healthcheck:

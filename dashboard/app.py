@@ -18,16 +18,20 @@ import threading
 import time
 from collections import deque
 from collections.abc import Iterable
+from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, render_template, request, url_for
+from flask import Flask, Response, abort, jsonify, render_template, request, url_for
 from flask_socketio import SocketIO, emit
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import __version__, geo
 from .config import ConfigError, Settings, demo_mode_enabled
 from .demo import generate_history, make_attack
+from .export import EXPORT_FIELDS, FORMATS, to_csv, to_json
 from .geo import geolocate, is_public_ip
+from .metrics import CONTENT_TYPE as METRICS_CONTENT_TYPE
+from .metrics import Metric, render
 from .privacy import PrivacyPolicy
 from .records import has_coordinates, normalize_record, parse_timestamp
 from .security import (
@@ -102,6 +106,8 @@ _privacy = PrivacyPolicy(settings.credential_display, settings.mask_source_ips)
 _auth = BasicAuthGate(settings.dashboard_username, settings.dashboard_password)
 _simulate_bucket = TokenBucket(SIMULATE_GLOBAL_RATE, SIMULATE_GLOBAL_BURST)
 _EVENT_ID_KEY = secrets.token_bytes(16)
+_clients_lock = threading.Lock()
+_connected_clients = 0
 _security_headers = security_headers(
     content_security_policy(frame_ancestors=settings.frame_ancestors)
 )
@@ -433,14 +439,80 @@ def stats():
     return jsonify(stats_snapshot())
 
 
+@app.get("/api/export")
+def export():
+    """Download buffered events as CSV (default) or JSON, redacted like the stream."""
+    fmt = request.args.get("format", "csv").lower()
+    if fmt not in FORMATS:
+        return jsonify(error=f"format must be one of {', '.join(FORMATS)}"), 400
+    try:
+        limit = int(request.args.get("limit", str(MAX_RECENT)))
+    except ValueError:
+        return jsonify(error="limit must be an integer"), 400
+    limit = max(1, min(limit, MAX_RECENT))
+    with _recent_lock:
+        records = list(_recent)[-limit:]
+    fields = tuple(
+        field for field in EXPORT_FIELDS if field != "password" or _privacy.credentials != "hidden"
+    )
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    body = to_csv(records, fields) if fmt == "csv" else to_json(records, fields)
+    mimetype = "text/csv" if fmt == "csv" else "application/json"
+    response = Response(body, mimetype=mimetype)
+    response.headers["Content-Disposition"] = f'attachment; filename="attacks-{stamp}.{fmt}"'
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/metrics")
+def metrics():
+    """Prometheus metrics (only when ``METRICS_ENABLED`` is set)."""
+    if not settings.metrics_enabled:
+        abort(404)
+    snapshot = stats_snapshot()
+    locator = geo.get_geolocator()
+    live_events = int(snapshot["total"]) - int(snapshot["demo_total"])
+    lookups = Metric("geo_lookups_total", "counter", "Geolocation lookups by outcome")
+    for outcome, count in locator.counters.items():
+        lookups.add(count, result=outcome)
+    families = [
+        Metric("build_info", "gauge", "Dashboard version").add(1, version=__version__),
+        Metric("uptime_seconds", "gauge", "Seconds since the dashboard started").add(
+            round(time.time() - _started_at, 1)
+        ),
+        Metric("events_total", "counter", "Attack events processed, by origin")
+        .add(live_events, source="honeypot")
+        .add(int(snapshot["demo_total"]), source="demo"),
+        Metric("events_last_minute", "gauge", "Events in the last 60 seconds").add(
+            int(snapshot["last_60s"])
+        ),
+        Metric("unique_sources", "gauge", "Distinct source addresses seen").add(
+            int(snapshot["unique_sources"])
+        ),
+        Metric("buffered_events", "gauge", "Events held for replay and the API").add(len(_recent)),
+        Metric("geo_queue_depth", "gauge", "Events waiting for geolocation").add(
+            _geo_queue.qsize()
+        ),
+        lookups,
+        Metric("geo_provider_suspended", "gauge", "1 while the provider backs off").add(
+            1 if locator.suspended else 0, provider=locator.provider.name
+        ),
+        Metric("connected_clients", "gauge", "Open Socket.IO connections").add(_connected_clients),
+    ]
+    return Response(render(families), mimetype=None, content_type=METRICS_CONTENT_TYPE)
+
+
 @socketio.on("connect")
 def on_connect():
+    global _connected_clients
     if _auth.enabled and _auth.check(*_authorization(), _client_address()) is not (
         AuthVerdict.ALLOWED
     ):
         # Flask-SocketIO turns this into a rejected handshake for the client.
         raise ConnectionRefusedError("authentication required")
     start_background_services()
+    with _clients_lock:
+        _connected_clients += 1
     sid = request.sid
     with _recent_lock:
         history = list(_recent)
@@ -488,6 +560,9 @@ def on_simulate(data) -> None:
 
 @socketio.on("disconnect")
 def on_disconnect() -> None:
+    global _connected_clients
+    with _clients_lock:
+        _connected_clients = max(0, _connected_clients - 1)
     with _sim_lock:
         _last_simulate.pop(request.sid, None)
 

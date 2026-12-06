@@ -164,6 +164,8 @@ class Settings:
     geo_provider: str = "ipwhois"
     geoip_city_db: Path | None = None
     geoip_asn_db: Path | None = None
+    #: Serve Prometheus metrics at /metrics.
+    metrics_enabled: bool = False
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -220,6 +222,7 @@ class Settings:
             geo_provider=geo_provider,
             geoip_city_db=Path(city_db) if city_db else None,
             geoip_asn_db=Path(asn_db) if asn_db else None,
+            metrics_enabled=env.flag("METRICS_ENABLED", default=False),
         )
 
     def __repr__(self) -> str:
