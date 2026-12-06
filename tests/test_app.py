@@ -4,6 +4,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from dashboard import __version__
 from dashboard import app as app_module
 from dashboard.app import app, socketio
@@ -290,3 +292,60 @@ def test_background_services_seed_demo_data_without_main(tmp_path, monkeypatch):
         assert len(app_module._recent) == app_module.settings.seed_count
     assert app_module._demo_worker in started
     assert len(started) == 3  # geo worker, tail worker, demo stream - exactly once
+
+
+class _StopLoop(BaseException):
+    """Escapes a worker's endless loop; BaseException bypasses `except Exception`."""
+
+
+def _stop_after(calls: int):
+    state = {"calls": 0}
+
+    def fake_sleep(_seconds):
+        state["calls"] += 1
+        if state["calls"] >= calls:
+            raise _StopLoop
+
+    return fake_sleep
+
+
+def test_tail_worker_survives_unexpected_errors(monkeypatch):
+    # Regression: only OSError was caught, so any other error ended the live
+    # stream for good while the page still showed LINK LIVE.
+    polls = iter([RuntimeError("boom"), [json.dumps(_record(username="after-error"))]])
+
+    def flaky_read():
+        outcome = next(polls, [])
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(app_module._tailer, "read_new_lines", flaky_read)
+    monkeypatch.setattr(app_module.socketio, "sleep", _stop_after(2))
+    with pytest.raises(_StopLoop):
+        app_module._tail_worker()
+    with app_module._recent_lock:
+        assert [record["username"] for record in app_module._recent] == ["after-error"]
+
+
+def test_demo_worker_survives_unexpected_errors(monkeypatch):
+    outcomes = iter([RuntimeError("boom"), _record(username="demo-after-error")])
+
+    def flaky_record(origin=None):
+        outcome = next(outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(app_module, "_next_demo_record", flaky_record)
+    monkeypatch.setattr(app_module.socketio, "sleep", _stop_after(2))
+    with pytest.raises(_StopLoop):
+        app_module._demo_worker()
+    with app_module._recent_lock:
+        assert [record["username"] for record in app_module._recent] == ["demo-after-error"]
+
+
+def test_malformed_coordinates_are_geolocated_instead_of_plotted(monkeypatch):
+    monkeypatch.setattr(app_module, "geolocate", lambda _ip: dict(UNKNOWN))
+    app_module.queue_record(_record(lat="not-a-number", lon=float("nan")))
+    assert app_module._geo_queue.qsize() == 1  # resolved by the provider, not sent as NaN

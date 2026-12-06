@@ -25,6 +25,7 @@ from . import __version__
 from .config import Settings, demo_mode_enabled
 from .demo import generate_history, make_attack
 from .geo import geolocate, is_public_ip
+from .records import has_coordinates, normalize_record
 from .tailer import LogTailer, read_tail
 
 logger = logging.getLogger(__name__)
@@ -125,11 +126,15 @@ def _publish(record: dict) -> None:
 
 
 def queue_record(record: dict) -> None:
-    """Publish immediately when possible, otherwise resolve geodata off-thread."""
-    has_coordinates = record.get("lat") is not None and record.get("lon") is not None
-    ip = str(record.get("src_ip", ""))
-    if has_coordinates or not is_public_ip(ip):
-        if not has_coordinates and not record.get("country"):
+    """Publish immediately when possible, otherwise resolve geodata off-thread.
+
+    Records are normalised first (see :func:`dashboard.records.normalize_record`),
+    so malformed or oversized fields from the log never reach the browsers.
+    """
+    record = normalize_record(record)
+    located = has_coordinates(record)
+    if located or not is_public_ip(record.get("src_ip", "")):
+        if not located and not record.get("country"):
             record = {**record, "country": "Private / reserved"}
         _publish(record)
         return
@@ -153,18 +158,13 @@ def _geo_worker() -> None:
 
 
 def _tail_worker() -> None:
+    """Follow the log forever; one bad poll must never stop the live stream."""
     while True:
         try:
-            lines = _tailer.read_new_lines()
-            for line in lines:
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(record, dict):
-                    queue_record(record)
-        except OSError:
-            logger.exception("Unable to read the attack log")
+            for record in _parse_records(_tailer.read_new_lines()):
+                queue_record(record)
+        except Exception:
+            logger.exception("Unable to process the attack log; retrying")
         socketio.sleep(1)
 
 
@@ -200,7 +200,10 @@ def _demo_worker() -> None:
     """
     pace = settings.seed_drip_seconds
     while True:
-        queue_record(_next_demo_record())
+        try:
+            queue_record(_next_demo_record())
+        except Exception:
+            logger.exception("Demo stream iteration failed; continuing")
         socketio.sleep(pace * random.uniform(0.4, 1.8))  # noqa: S311 - pacing jitter, not crypto
 
 

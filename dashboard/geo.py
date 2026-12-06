@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import math
 import threading
 import time
 from collections import OrderedDict
@@ -28,6 +27,7 @@ from typing import Protocol
 import requests
 
 from . import __version__
+from .records import coordinate
 
 logger = logging.getLogger(__name__)
 
@@ -85,24 +85,14 @@ def is_public_ip(value: str) -> bool:
     return address.is_global and not address.is_multicast
 
 
-def _coordinate(value: object, limit: float) -> float | None:
-    """Accept only a finite number within ``[-limit, limit]``."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if not math.isfinite(number) or abs(number) > limit:
-        return None
-    return number
-
-
 def _text(value: object, max_length: int = 128) -> str:
     return value.strip()[:max_length] if isinstance(value, str) else ""
 
 
 def normalize(data: dict[str, object]) -> dict[str, object]:
     """Coerce a provider answer into the stable shape the dashboard relies on."""
-    lat = _coordinate(data.get("lat"), 90.0)
-    lon = _coordinate(data.get("lon"), 180.0)
+    lat = coordinate(data.get("lat"), 90.0)
+    lon = coordinate(data.get("lon"), 180.0)
     if lat is None or lon is None:
         lat = lon = None
     return {

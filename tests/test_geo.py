@@ -221,7 +221,7 @@ def test_cache_evicts_the_least_recently_used_address():
 
 def test_provider_coordinates_are_validated():
     provider = ScriptedProvider(
-        {"country": "Atlantis", "lat": "55.7", "lon": 37.6},
+        {"country": "Atlantis", "lat": "north", "lon": 37.6},
         {"country": "Nowhere", "lat": 91.0, "lon": 0.0},
         {"country": "Inf", "lat": float("inf"), "lon": 1.0},
     )
