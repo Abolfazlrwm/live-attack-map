@@ -260,8 +260,10 @@ def handle_client(
         deadline = time.monotonic() + timeout
         while transport.is_active() and time.monotonic() < deadline:
             time.sleep(0.25)
-    except (EOFError, OSError, paramiko.SSHException):
-        pass
+    except (EOFError, OSError, paramiko.SSHException) as error:
+        # Scanners routinely drop the connection mid-handshake or speak broken
+        # SSH; that is normal honeypot traffic, not a server fault.
+        logger.debug("SSH session with %s ended early: %s", server.src_ip, error)
     finally:
         transport.close()
 

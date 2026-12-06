@@ -99,7 +99,8 @@ _recent: deque[dict] = deque(maxlen=MAX_RECENT)
 _recent_lock = threading.Lock()
 _geo_queue: queue.Queue[dict] = queue.Queue(maxsize=MAX_RECENT)
 _services_lock = threading.Lock()
-_services_started = False
+#: Set once the background workers run; they must start exactly once per process.
+_services_started = threading.Event()
 _tailer = LogTailer(LOG_PATH)
 _started_at = time.time()
 _stats = AttackStats()
@@ -308,13 +309,12 @@ def start_background_services() -> None:
     Runs on the first HTTP request or Socket.IO connection, so it behaves the
     same under ``python -m dashboard.app``, gunicorn and serverless entries.
     """
-    global _services_started
     if app.config.get("TESTING"):
         return
     with _services_lock:
-        if _services_started:
+        if _services_started.is_set():
             return
-        _services_started = True
+        _services_started.set()
         # Start draining geolocation before the replay fills the queue.
         socketio.start_background_task(_geo_worker)
         replayed = replay_history()
