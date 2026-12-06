@@ -148,6 +148,24 @@
     return loaded === 0 && failed >= threshold;
   }
 
+  /** Animation progress in [0, 1].
+   *
+   * A requestAnimationFrame timestamp marks the *start* of the frame, so it
+   * can be earlier than a performance.now() taken while that frame was being
+   * prepared: elapsed time must be clamped at zero, never negative.
+   */
+  function animationProgress(now, started, duration) {
+    if (!(duration > 0)) return 1;
+    return Math.min(1, Math.max(0, (now - started) / duration));
+  }
+
+  /** Index of the point to show at `progress` along a path of `count` points. */
+  function pathIndex(progress, count) {
+    if (count <= 0) return 0;
+    const clamped = Math.min(1, Math.max(0, Number(progress) || 0));
+    return Math.round(clamped * (count - 1));
+  }
+
   function crossesAntimeridian(a, b) {
     return Math.abs(b[0] - a[0]) > 180;
   }
@@ -218,6 +236,7 @@
   return {
     PRESSURE_LEVELS,
     BoundedSet,
+    animationProgress,
     arcPoints,
     clientLabel,
     coordinates,
@@ -230,6 +249,7 @@
     keyLabel,
     meterWidth,
     passwordText,
+    pathIndex,
     pressureLevel,
     sharePercent,
     shortestLongitude,

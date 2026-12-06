@@ -104,6 +104,19 @@ test('offline basemap only replaces tiles that never loaded', () => {
   assert.equal(LAM.shouldUseOfflineBasemap(3, 50, 6), false);
 });
 
+test('animation progress never goes negative (rAF timestamps precede performance.now)', () => {
+  // Regression: a frame timestamp earlier than the flight's start produced a
+  // negative index, points[-1] was undefined and Leaflet threw on `.lat`.
+  assert.equal(LAM.animationProgress(999.5, 1000, 1440), 0);
+  assert.equal(LAM.animationProgress(1720, 1000, 1440), 0.5);
+  assert.equal(LAM.animationProgress(9999, 1000, 1440), 1);
+  assert.equal(LAM.animationProgress(5, 1, 0), 1);
+  assert.equal(LAM.pathIndex(-0.01, 121), 0);
+  assert.equal(LAM.pathIndex(0.5, 121), 60);
+  assert.equal(LAM.pathIndex(1.5, 121), 120);
+  assert.equal(LAM.pathIndex(Number.NaN, 121), 0);
+});
+
 const jumpsIn = (ring) =>
   ring.slice(1).filter((point, i) => Math.abs(point[0] - ring[i][0]) > 180).length;
 

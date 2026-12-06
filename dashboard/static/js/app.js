@@ -141,8 +141,8 @@
     frameRequested = false;
     for (let i = flights.length - 1; i >= 0; i--) {
       const flight = flights[i];
-      const progress = Math.min(1, (now - flight.started) / FLIGHT_MS);
-      flight.dot.setLatLng(flight.points[Math.round(progress * (flight.points.length - 1))]);
+      const progress = LAM.animationProgress(now, flight.started, FLIGHT_MS);
+      flight.dot.setLatLng(flight.points[LAM.pathIndex(progress, flight.points.length)]);
       if (progress >= 1) {
         map.removeLayer(flight.dot);
         flights.splice(i, 1);
@@ -152,7 +152,7 @@
     }
     for (let i = rings.length - 1; i >= 0; i--) {
       const ring = rings[i];
-      const radius = 3 + ring.grow * ((now - ring.started) / RING_STEP_MS);
+      const radius = 3 + ring.grow * (Math.max(0, now - ring.started) / RING_STEP_MS);
       if (radius >= ring.fade * 0.85) {
         map.removeLayer(ring.marker);
         rings.splice(i, 1);

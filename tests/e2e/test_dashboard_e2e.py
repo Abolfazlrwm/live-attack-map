@@ -151,16 +151,18 @@ def _real_problems(page) -> list[str]:
 
 def _wait_until_live(page) -> None:
     page.wait_for_function(
-        "document.getElementById('link-label').textContent.includes('LIVE')", timeout=20_000
+        "() => document.getElementById('link-label').textContent.includes('LIVE')", timeout=20_000
     )
 
 
 def test_dashboard_goes_live_under_the_strict_csp(page):
     _wait_until_live(page)
-    page.wait_for_function("document.querySelectorAll('#feed .row').length > 0", timeout=20_000)
-    page.wait_for_function("Number(document.getElementById('total').textContent) > 0")
+    page.wait_for_function(
+        "() => document.querySelectorAll('#feed .row').length > 0", timeout=20_000
+    )
+    page.wait_for_function("() => Number(document.getElementById('total').textContent) > 0")
 
-    assert page.evaluate("window.__cspViolations") == []
+    assert page.evaluate("() => window.__cspViolations") == []
     assert _real_problems(page) == []
     assert page.locator(".leaflet-container").count() == 1
     assert page.locator("#timeline-chart").count() == 1
@@ -168,7 +170,7 @@ def test_dashboard_goes_live_under_the_strict_csp(page):
     first_time = page.locator("#feed .row .t").first.text_content()
     assert len(first_time) == 8
     assert first_time.count(":") == 2  # HH:MM:SS (UTC)
-    page.wait_for_function("document.querySelectorAll('#top-clients li .v').length > 0")
+    page.wait_for_function("() => document.querySelectorAll('#top-clients li .v').length > 0")
 
     screenshot_dir = os.getenv("E2E_SCREENSHOT_DIR")
     if screenshot_dir:
@@ -189,14 +191,15 @@ def test_export_link_downloads_csv(page, server):
 
 def test_map_click_launches_a_simulated_attack_in_demo_mode(page):
     _wait_until_live(page)
-    page.wait_for_function("document.body.classList.contains('interactive')")
+    page.wait_for_function("() => document.body.classList.contains('interactive')")
     page.locator("#map").click(position={"x": 420, "y": 260})
     page.wait_for_selector(".toast", timeout=5_000)
     page.wait_for_function(
-        "[...document.querySelectorAll('#feed .row .cc')].some((el) => el.textContent === 'SIM')",
+        "() => [...document.querySelectorAll('#feed .row .cc')]"
+        ".some((el) => el.textContent === 'SIM')",
         timeout=10_000,
     )
-    assert page.evaluate("window.__cspViolations") == []
+    assert page.evaluate("() => window.__cspViolations") == []
     assert _real_problems(page) == []
 
 
@@ -221,7 +224,9 @@ def test_protected_dashboard_streams_with_credentials(browser, protected_server)
     )
     assert response.status == 200
     _wait_until_live(page)
-    page.wait_for_function("document.querySelectorAll('#feed .row').length > 0", timeout=20_000)
+    page.wait_for_function(
+        "() => document.querySelectorAll('#feed .row').length > 0", timeout=20_000
+    )
     assert _real_problems(page) == []
     context.close()
 
@@ -240,12 +245,14 @@ def test_offline_private_mode_makes_no_third_party_requests(browser, private_off
     )
     page.goto(private_offline_server)
     _wait_until_live(page)
-    page.wait_for_function("document.body.classList.contains('offline-basemap')")
+    page.wait_for_function("() => document.body.classList.contains('offline-basemap')")
     # Natural Earth country outlines drawn as vector paths, no tiles at all.
     page.wait_for_function(
-        "document.querySelectorAll('.leaflet-overlay-pane path').length > 100", timeout=20_000
+        "() => document.querySelectorAll('.leaflet-overlay-pane path').length > 100", timeout=20_000
     )
-    page.wait_for_function("document.querySelectorAll('#feed .row').length > 0", timeout=20_000)
+    page.wait_for_function(
+        "() => document.querySelectorAll('#feed .row').length > 0", timeout=20_000
+    )
     assert external == []
     assert page.locator("#passwords-panel").is_hidden()
     assert page.locator("#feed .row .cred i").count() == 0  # no password reaches the DOM
