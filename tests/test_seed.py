@@ -3,9 +3,15 @@ from __future__ import annotations
 import ipaddress
 import json
 import random
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
+from dashboard.demo import generate_history
 from tools.seed import make_attack, random_ip, seed_attacks
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_seed_ips_are_globally_routable():
@@ -52,3 +58,34 @@ def test_make_attack_can_pin_origin_coordinates():
     assert record["country_code"] == "SIM"
     assert record["demo"] is True
     assert ipaddress.ip_address(record["src_ip"]).is_global
+
+
+def test_demo_records_carry_an_ssh_client_banner():
+    record = make_attack(random.Random(3))
+    assert record["client_version"].startswith("SSH-2.0-")
+
+
+def test_generate_history_is_chronological_and_reproducible():
+    now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+    first = generate_history(25, 30, rng=random.Random(7), now=now)
+    second = generate_history(25, 30, rng=random.Random(7), now=now)
+    assert first == second
+    stamps = [datetime.fromisoformat(record["timestamp"]) for record in first]
+    assert stamps == sorted(stamps)
+    assert all(now - timedelta(minutes=30) <= stamp <= now for stamp in stamps)
+    assert generate_history(0, 30) == []
+
+
+def test_seed_script_runs_as_a_plain_script(tmp_path):
+    # `python tools/seed.py` must keep working now that it imports the package.
+    log_path = tmp_path / "demo.jsonl"
+    result = subprocess.run(
+        [sys.executable, "tools/seed.py", "--count", "3", "--log", str(log_path)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert len(log_path.read_text(encoding="utf-8").splitlines()) == 3

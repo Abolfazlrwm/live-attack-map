@@ -4,7 +4,12 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+  # Keeps requirements.txt ranges and the requirements-lock.txt pins current.
   - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
     directory: "/"
     schedule:
       interval: weekly

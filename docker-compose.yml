@@ -20,7 +20,8 @@ services:
 
   dashboard:
     build: .
-    command: ["python", "-m", "dashboard.app"]
+    # The image's default command runs gunicorn (production WSGI server);
+    # demo seeding happens in-process, so no dev-server override is needed.
     ports:
       - "8080:8080"
     environment:
@@ -31,6 +32,8 @@ services:
       TARGET_LABEL: Honeypot
       SEED_DEMO: "1"
       SEED_COUNT: "60"
+      # Aggregate counters for the optional monitoring stack (no raw events).
+      METRICS_ENABLED: "1"
     volumes:
       - ./logs:/app/logs
     healthcheck:

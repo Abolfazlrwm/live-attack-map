@@ -1,8 +1,63 @@
 # Contributing
 
-Thanks for your interest! Please:
+Thanks for your interest! Bug reports, fixes and features that fit the project are all
+welcome. For anything larger than a small fix, please open an issue first.
 
-1. Fork the repo and create a feature branch.
-2. Run `ruff check .` and `pytest -v` before submitting.
-3. Keep commits focused with clear messages.
-4. Open a PR with a short description and screenshot if UI changed.
+## Development setup
+
+```bash
+git clone https://github.com/Abolfazlrwm/live-attack-map.git && cd live-attack-map
+python -m venv .venv && source .venv/bin/activate     # Windows: .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt -c requirements-lock.txt
+pip install -e ".[dev]"
+```
+
+Node.js 22+ runs the client unit tests; Playwright runs the browser tests
+(`pip install -e ".[e2e]" && python -m playwright install chromium`).
+
+## Before you open a pull request
+
+```bash
+make lint        # ruff check + ruff format --check
+make coverage    # pytest, must stay >= 90% (CI enforces it)
+make test-js     # node --test tests/js/*.test.mjs
+make test-e2e    # Playwright: strict-CSP run, auth, offline mode, export
+```
+
+CI runs the same checks on Python 3.10–3.14, plus pip-audit, a wheel install check, a
+Docker smoke test and CodeQL.
+
+## Guidelines
+
+- **Tests first for bugs.** Reproduce the problem in a test that fails on `main`, then fix it.
+- **Untrusted input everywhere.** Usernames, passwords, client banners and anything read
+  from the attack log are attacker-controlled. Insert text in the browser with
+  `textContent` only (a test rejects `innerHTML` and similar sinks), and never log
+  client-controlled values unsanitised.
+- **No inline script or style.** The page runs under `script-src 'self'; style-src 'self'`.
+  Put code in `dashboard/static/js` and styles in `dashboard/static/css`; keep pure logic
+  in `core.js` so it can be unit-tested.
+- **Third-party browser code** comes only through `tools/vendor_assets.py` (pinned
+  version, verified integrity, recorded in `MANIFEST.json`), never from a CDN.
+- **Configuration** goes through `dashboard/config.py` with validation and a clear error
+  message, and is documented in the README table.
+- **Safety boundary.** The honeypot must never open a shell, forward a channel, run a
+  command or make outbound requests on an attacker's behalf.
+- **Dependencies.** Add them to `requirements.txt` (range) and regenerate
+  `requirements-lock.txt` (see its header). Explain why the dependency is needed.
+
+## Commits and pull requests
+
+- Use [Conventional Commits](https://www.conventionalcommits.org/): `fix(geo): ...`,
+  `feat(honeypot): ...`, `docs: ...`, `test: ...`, `build: ...`, `security: ...`.
+- Keep each commit focused and explain *why* in the body.
+- Update `CHANGELOG.md` under **Unreleased** for user-visible changes.
+- Include a screenshot when the UI changes.
+
+## Releases (maintainers)
+
+1. Move the **Unreleased** entries into a new `## [X.Y.Z] - YYYY-MM-DD` section.
+2. Bump `__version__` in `dashboard/__init__.py`.
+3. Tag `vX.Y.Z` on `main` and push the tag. The release workflow checks that the tag
+   matches the version, runs the tests, builds and smoke-tests the wheel and publishes the
+   GitHub release with the changelog section as notes.

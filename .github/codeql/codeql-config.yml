@@ -1,0 +1,6 @@
+name: live-attack-map CodeQL config
+
+# Third-party bundles are pinned and hash-checked by tests/test_security.py;
+# analysing their minified sources only produces noise about upstream code.
+paths-ignore:
+  - dashboard/static/vendor

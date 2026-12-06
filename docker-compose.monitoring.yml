@@ -35,6 +35,9 @@ services:
       - prom-data:/prometheus
     ports:
       - "9090:9090"
+    extra_hosts:
+      # Lets Prometheus scrape the dashboard published on the host (Linux too).
+      - "host.docker.internal:host-gateway"
     depends_on:
       - node-exporter
     restart: unless-stopped

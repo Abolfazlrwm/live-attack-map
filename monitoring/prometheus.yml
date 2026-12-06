@@ -5,3 +5,11 @@ scrape_configs:
   - job_name: node
     static_configs:
       - targets: ["node-exporter:9100"]
+
+  # The dashboard from docker-compose.yml (METRICS_ENABLED=1), reached through
+  # the Docker host because the two Compose projects use separate networks.
+  # If DASHBOARD_USERNAME/PASSWORD are set, add a matching basic_auth block.
+  - job_name: live-attack-map
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:8080"]

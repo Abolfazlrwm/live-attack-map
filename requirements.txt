@@ -3,3 +3,4 @@ flask-socketio>=5.3
 paramiko>=3.4
 requests>=2.31
 gunicorn>=27.0.1
+maxminddb>=2.6

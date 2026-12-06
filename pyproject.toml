@@ -20,6 +20,8 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Security",
     "Topic :: System :: Monitoring",
 ]
@@ -31,8 +33,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.4"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.15", "pip-audit>=2.7", "build>=1.2"]
+# Browser end-to-end tests: `pip install -e ".[e2e]" && python -m playwright install chromium`
+e2e = ["pytest>=8.0", "playwright>=1.45"]
 serve = ["gunicorn>=27.0.1"]
+# Offline geolocation from MaxMind GeoLite2/GeoIP2 databases (GEO_PROVIDER=maxmind).
+geoip = ["maxminddb>=2.6"]
 
 [project.urls]
 Homepage = "https://github.com/Abolfazlrwm/live-attack-map"
@@ -40,16 +46,55 @@ Repository = "https://github.com/Abolfazlrwm/live-attack-map"
 Issues = "https://github.com/Abolfazlrwm/live-attack-map/issues"
 Changelog = "https://github.com/Abolfazlrwm/live-attack-map/blob/main/CHANGELOG.md"
 
+[project.scripts]
+live-attack-map-dashboard = "dashboard.app:main"
+live-attack-map-honeypot = "honeypot.server:main"
+live-attack-map-seed = "dashboard.demo:main"
+
 [tool.setuptools.dynamic]
 version = { attr = "dashboard.__version__" }
+
+[tool.setuptools.package-data]
+# Without this the wheel shipped no template or static assets, and an
+# installed dashboard answered every page request with TemplateNotFound.
+dashboard = ["templates/*.html", "static/**/*"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py310"
 
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # import sorting
+    "B",    # flake8-bugbear: likely bugs and design problems
+    "UP",   # pyupgrade: modern syntax for the supported Python range
+    "S",    # flake8-bandit: security smells
+    "SIM",  # flake8-simplify
+    "C4",   # flake8-comprehensions
+    "PT",   # flake8-pytest-style
+    "RUF",  # ruff-specific checks
+]
+ignore = [
+    # Both servers exist to accept connections from the network; binding to all
+    # interfaces is their documented default and is overridable by flag/env.
+    "S104",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert by design and use throwaway credentials, temp paths and processes.
+"tests/**" = ["S101", "S105", "S106", "S108", "S311", "S603", "S607"]
+# Synthetic demo traffic only needs statistical randomness, never secrecy.
+"tools/seed.py" = ["S311"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# Browser tests need Playwright and a browser; run them with `pytest -m e2e`.
+addopts = "-m 'not e2e'"
+markers = ["e2e: browser end-to-end tests (Playwright)"]
 
 [tool.setuptools.packages.find]
 include = ["dashboard*", "honeypot*"]

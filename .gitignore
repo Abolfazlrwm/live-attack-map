@@ -9,6 +9,9 @@ logs/
 data/
 .pytest_cache/
 .ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
 node_modules/
 dist/
 build/

@@ -2,245 +2,338 @@
 
 <p align="center"><img src="assets/banner.png" alt="live attack map banner" width="100%"></p>
 
-[![CI](https://github.com/Abolfazlrwm/live-attack-map/actions/workflows/ci.yml/badge.svg)](https://github.com/Abolfazlrwm/live-attack-map/actions)
-[![Live demo](https://img.shields.io/badge/🔴_LIVE_demo-live--attack--map--demo.onrender.com-E25D50?style=flat&labelColor=1a1b26)](https://live-attack-map-demo.onrender.com)
+[![CI](https://github.com/Abolfazlrwm/live-attack-map/actions/workflows/ci.yml/badge.svg)](https://github.com/Abolfazlrwm/live-attack-map/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Abolfazlrwm/live-attack-map/actions/workflows/codeql.yml/badge.svg)](https://github.com/Abolfazlrwm/live-attack-map/actions/workflows/codeql.yml)
+[![Live demo](https://img.shields.io/badge/🔴_LIVE_demo-live--attack--map.vercel.app-E25D50?style=flat&labelColor=1a1b26)](https://live-attack-map.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](pyproject.toml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%E2%80%933.14-blue.svg)](pyproject.toml)
 [![Docker](https://img.shields.io/badge/Docker-ready-2496ED.svg)](docker-compose.yml)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-<p align="center"><img src="assets/demo.gif" alt="live attack map demo" width="100%"></p>
+> A fake SSH honeypot that records **real** brute-force attempts from the internet
+> and streams them to a **real-time animated world map** — with exact statistics,
+> privacy controls and a dashboard that runs fully offline if it has to.
 
-> A fake SSH honeypot that logs **real** brute-force attempts from the internet
-> and streams them to a **real-time animated world map** dashboard.
+<p align="center"><img src="assets/dashboard.png" alt="Live Attack Map dashboard: world map with attack beams, statistics, timeline and live feed" width="100%"></p>
 
-## 🚀 One-click live demo
+## Contents
+
+- [Highlights](#highlights)
+- [Live demo](#live-demo)
+- [Quick start](#quick-start)
+- [Configuration](#configuration)
+- [Security and privacy](#security-and-privacy)
+- [HTTP API, Socket.IO and data format](#http-api-socketio-and-data-format)
+- [Monitoring](#monitoring)
+- [Development](#development)
+- [Architecture and project layout](#architecture-and-project-layout)
+- [Troubleshooting](#troubleshooting)
+- [Responsible use and data handling](#responsible-use-and-data-handling)
+
+## Highlights
+
+- **Real SSH handshake** (paramiko) — scanners and botnets treat it like any other
+  server. Every password attempt is recorded with source address, username,
+  password (byte-exact, even when it is not valid UTF-8) and the client's SSH
+  banner (`client_version`, e.g. `SSH-2.0-Go`). It never grants access, opens a
+  shell or runs a command.
+- **Live dashboard** — animated attack beams, a 30-minute per-minute timeline,
+  threat-pressure gauge, top countries / usernames / passwords / SSH clients and a
+  live feed. Counters and charts come from server-side aggregates over every
+  event, not from the browser's buffer.
+- **Privacy and security controls** — optional login, password masking or
+  hiding, source-address masking, a strict Content-Security-Policy, self-hosted
+  scripts and fonts (no CDN, no Google Fonts), and offline geolocation from a
+  MaxMind database so attacker addresses never leave the host.
+- **Works without the internet** — a built-in Natural Earth map replaces the
+  online tiles automatically when they cannot load (outages, regional blocking,
+  isolated networks), or always with `BASEMAP=offline`.
+- **Export** the recent events as CSV or JSON (spreadsheet formula injection is
+  neutralised) and scrape **Prometheus metrics** into the bundled
+  Prometheus/Grafana/Loki stack.
+- **Operator-friendly honeypot** — per-IP connection caps, IPv6/dual-stack
+  listening, opt-in log rotation with retention, clean shutdown on `SIGTERM`.
+- **Demo mode** for showcases: synthetic traffic, clearly badged as demo data and
+  never written to the attack log; map clicks launch rate-limited simulated attacks.
+
+## Live demo
+
+**[▶ live-attack-map.vercel.app](https://live-attack-map.vercel.app)** — the dashboard
+in demo mode (synthetic traffic). Click anywhere on the map to launch a simulated
+attack from that spot. The same demo also runs on Render at
+[live-attack-map-demo.onrender.com](https://live-attack-map-demo.onrender.com) (free
+plan: it sleeps when idle, and the first visit wakes it in about 30 seconds).
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Abolfazlrwm/live-attack-map)
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FAbolfazlrwm%2Flive-attack-map&env=SEED_DEMO&project-name=live-attack-map&repository-name=live-attack-map)
 
-**Don't want to deploy anything? [▶ Watch the running demo right now](https://live-attack-map-demo.onrender.com)**
-(free Render instance, seeded traffic — it sleeps when idle, first load wakes it in ~30s).
-The demo is interactive: **click anywhere on the map and a simulated attack launches
-from that spot** toward the honeypot.
+Both buttons deploy the **dashboard in demo mode** ([`render.yaml`](render.yaml),
+[`api/index.py`](api/index.py) + [`vercel.json`](vercel.json)). The honeypot itself
+needs a raw TCP port, which free web platforms do not offer — run it on any VPS with
+`docker compose up` to watch **real** attacks instead of synthetic ones.
 
-Or roll your own demo: the included [`render.yaml`](render.yaml) blueprint deploys
-the dashboard with seeded synthetic traffic to Render's free plan, and the map is
-alive about a minute after you click. A serverless Vercel demo is also included
-([`api/index.py`](api/index.py) + [`vercel.json`](vercel.json)) — it serves the
-dashboard in demo mode only, since serverless platforms cannot host the raw-TCP
-honeypot:
+## Quick start
+
+### Docker (recommended)
 
 ```bash
-npm i -g vercel
-vercel link
-vercel env add SEED_DEMO production   # enter "true"
-vercel deploy --prod
-```
-
-A live instance of exactly that demo: **[live-attack-map.vercel.app](https://live-attack-map.vercel.app)**.
-
-The SSH honeypot itself needs a raw TCP port, which free web plans don't expose —
-run it on any VPS with `docker compose up` and point `LOG_PATH` at the dashboard
-to watch **real** attacks instead of seeded ones.
-
-## ✨ Features
-
-- **Real SSH handshake** — speaks the genuine SSH protocol (paramiko), so real
-  scanners and botnets treat it like any other server
-- **Credential harvesting** — every username/password attempt is captured to a JSON log
-- **Live geolocation** — attacker IPs mapped to countries over HTTPS (ipwho.is, cached 24h; private and reserved ranges never leave the host)
-- **Real-time dashboard** — WebSocket streaming with animated attack lines
-- **Timeline chart** — attacks per minute over the last 30 minutes
-- **Statistics panel** — top countries, usernames, passwords, unique IPs
-- **Demo mode** — synthetic events are clearly separate from collected honeypot traffic; 60 seeded attacks and a slow stream keep demo deployments active, and map clicks launch rate-limited simulated events
-- **Optional monitoring stack** — Loki, Grafana, Prometheus and Promtail, one command away
-- **One-command deploy** — `docker compose up`
-
-## 🏗️ Architecture
-
-```mermaid
-graph LR
-    A[Internet scanners] -->|SSH attempt| B(Fake SSH honeypot)
-    B -->|JSON line| C[(attacks.jsonl)]
-    C --> D[Dashboard backend]
-    D -->|WebSocket| E[Leaflet map + stats panel]
-    D -->|REST| F[/api/attacks/]
-```
-
-## 🚀 Quick Start
-
-### Docker (fastest — one command)
-
-```bash
-git clone https://github.com/Abolfazlrwm/live-attack-map.git && cd live-attack-map && docker compose up --build
-```
-
-Then open **http://localhost:8080**. The checked-in Compose configuration sets `SEED_DEMO=1`, so this quick start deliberately shows synthetic demo events; it does not claim those events are live attacks. For real collection, disable demo seeding and expose the honeypot only on infrastructure you control.
-
-### Manual — Windows (PowerShell)
-
-```powershell
 git clone https://github.com/Abolfazlrwm/live-attack-map.git
 cd live-attack-map
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-Start-Process python -ArgumentList "-m","honeypot.server","--port","2222"
-Start-Process python -ArgumentList "-m","dashboard.app"
-Start-Sleep -Seconds 2
-python tools/seed.py --count 60
+docker compose up --build
 ```
+
+Open **http://localhost:8080**. The honeypot listens on port **2222**. The checked-in
+Compose file sets `SEED_DEMO=1`, so the map also shows synthetic events (badged
+**DEMO DATA**); remove that line for a real deployment. Demo traffic is never written
+to `logs/attacks.jsonl`.
 
 ### Manual — Linux / macOS
 
 ```bash
-git clone https://github.com/Abolfazlrwm/live-attack-map.git
-cd live-attack-map
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+git clone https://github.com/Abolfazlrwm/live-attack-map.git && cd live-attack-map
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt -c requirements-lock.txt
 python -m honeypot.server --port 2222 &
-python -m dashboard.app &
-python tools/seed.py --count 60
+SEED_DEMO=1 python -m dashboard.app
 ```
 
-Then open **http://localhost:8080** — the map fills with animated attacks from cities all over the world within seconds.
+### Manual — Windows (PowerShell)
 
-### Run the tests
+```powershell
+git clone https://github.com/Abolfazlrwm/live-attack-map.git; cd live-attack-map
+python -m venv .venv; .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt -c requirements-lock.txt
+Start-Process python -ArgumentList "-m","honeypot.server","--port","2222"
+$env:SEED_DEMO = "1"; python -m dashboard.app
+```
+
+Try the honeypot from another terminal with `ssh -p 2222 root@localhost`: every
+password you type shows up in the live feed and the statistics. Local addresses are
+never geolocated, so they are listed as "Private / reserved" rather than plotted. To
+exercise the log-tailing path without SSH, append synthetic records to the file the
+dashboard reads: `python tools/seed.py --count 60 --log logs/attacks.jsonl`.
+
+### As a package
 
 ```bash
-pip install pytest ruff && ruff check . && pytest -v
+pip install "live-attack-map[geoip] @ git+https://github.com/Abolfazlrwm/live-attack-map"
+live-attack-map-honeypot --port 2222 &
+live-attack-map-dashboard
 ```
 
-Expected result: everything green — `40 passed` at the time of writing.
+`live-attack-map-seed` writes demo records to a file, like `tools/seed.py`.
 
-## ⚙️ Configuration
+## Configuration
 
-Set these as environment variables:
+### Dashboard (environment variables)
 
-| Variable       | Default              | Description               |
-|----------------|----------------------|----------------------------|
-| `HOST`         | `0.0.0.0`            | Dashboard bind address     |
-| `PORT`         | `8080`               | Dashboard port             |
-| `LOG_PATH`     | `logs/attacks.jsonl` | Shared attack log file     |
-| `MAX_RECENT`   | `500`                | In-memory event buffer size|
-| `TARGET_LAT`   | `35.6892`            | Map target marker latitude |
-| `TARGET_LON`   | `51.3890`            | Map target marker longitude|
-| `TARGET_LABEL` | `Honeypot`           | Target marker label        |
-| `CORS_ALLOWED_ORIGINS` | same origin  | Comma-separated Socket.IO origins |
-| `SECRET_KEY`   | random per process   | Flask session secret — **set a stable random value in production** |
-| `SEED_DEMO`    | `false`              | Seed demo attacks on startup + keep a synthetic stream running |
-| `SEED_COUNT`   | `60`                 | Number of demo attacks      |
-| `SEED_SPREAD`  | `30`                 | Scatter seeded timestamps over the last N minutes |
-| `SEED_DRIP_SECONDS` | `5`             | Average seconds between demo stream events |
-| `LOG_LEVEL`    | `INFO`               | Python logging level        |
+Every value is validated at start-up; an invalid one stops the dashboard with a
+message naming the variable (for example `MAX_RECENT must be an integer, got 'lots'`).
 
-Example:
+| Variable | Default | Description |
+|---|---|---|
+| `HOST` / `PORT` | `0.0.0.0` / `8080` | Bind address and port (`PORT` is also honoured by gunicorn in Docker) |
+| `LOG_PATH` | `logs/attacks.jsonl` | Attack log written by the honeypot |
+| `MAX_RECENT` | `500` | Events kept for replay, `/api/attacks` and export (clamped to 50–5000) |
+| `TARGET_LAT` / `TARGET_LON` / `TARGET_LABEL` | `35.6892` / `51.3890` / `Honeypot` | Map marker for the honeypot |
+| `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD` | unset | Require HTTP Basic authentication (password ≥ 8 characters) |
+| `CREDENTIAL_DISPLAY` | `full` | `full`, `masked` (`P******d`) or `hidden` (passwords never leave the server) |
+| `MASK_SOURCE_IPS` | off | Show source addresses as their /24 (IPv4) or /48 (IPv6) network |
+| `GEO_PROVIDER` | `ipwhois` | `ipwhois` (HTTPS API), `maxmind` (local database) or `none` |
+| `GEOIP_CITY_DB` / `GEOIP_ASN_DB` | unset | GeoLite2/GeoIP2 City (required for `maxmind`) and optional ASN `.mmdb` files |
+| `BASEMAP` | `tiles` | `tiles` (Esri, automatic offline fallback) or `offline` (built-in map, no third-party requests) |
+| `METRICS_ENABLED` | off | Serve Prometheus metrics at `/metrics` |
+| `TRUSTED_PROXY_HOPS` | `0` | Reverse proxies whose `X-Forwarded-*` headers are trusted (0–5) |
+| `FRAME_ANCESTORS` | unset (any) | CSP `frame-ancestors` sources allowed to embed the dashboard, e.g. `'self'` |
+| `CORS_ALLOWED_ORIGINS` | same origin | Comma-separated origins allowed to open Socket.IO connections |
+| `SECRET_KEY` | random per process | Flask secret; set a stable random value in production |
+| `SEED_DEMO` | off | Generate synthetic demo traffic (in memory only) |
+| `SEED_COUNT` / `SEED_SPREAD` | `60` / `30` | Demo events published at start-up, spread over the last N minutes |
+| `SEED_DRIP_SECONDS` | `5` | Mean seconds between live demo events (min 0.5) |
+| `LOG_LEVEL` | `INFO` | Python logging level |
+| `GUNICORN_THREADS` | `24` | Worker threads in the Docker image (one worker process by design) |
+
+Booleans accept `1/0`, `true/false`, `yes/no`, `on/off`.
+
+### Honeypot (command line)
+
+| Option | Default | Description |
+|---|---|---|
+| `--host` | `0.0.0.0` | Bind address; `::` listens on IPv6 and IPv4 |
+| `--port` | `2222` | SSH port |
+| `--log` | `logs/attacks.jsonl` | Attack log (JSON lines) |
+| `--host-key` | `data/ssh_host_rsa_key` | Persistent host key (generated on first start) |
+| `--max-connections` | `50` | Concurrent connections overall |
+| `--max-per-ip` | `10` | Concurrent connections per source address (`0` = unlimited) |
+| `--timeout` | `20` | Seconds per connection (banner, auth and session) |
+| `--max-log-mb` | `0` | Rotate the log at this size (`0` = never) |
+| `--log-backups` | `5` | Rotated files kept; the oldest is deleted beyond this |
+
+## Security and privacy
+
+A dashboard that is reachable from the internet shows everything the honeypot
+captured. For a real deployment:
 
 ```bash
-TARGET_LAT=48.8566 TARGET_LON=2.3522 TARGET_LABEL=Paris python -m dashboard.app
+DASHBOARD_USERNAME=analyst
+DASHBOARD_PASSWORD=<long random password>
+SECRET_KEY=<long random value>
+CREDENTIAL_DISPLAY=masked        # or hidden
+MASK_SOURCE_IPS=1                # if addresses count as personal data for you
+GEO_PROVIDER=maxmind             # keep attacker addresses on the host
+GEOIP_CITY_DB=/data/GeoLite2-City.mmdb
+FRAME_ANCESTORS='self'
 ```
 
-## 🌐 HTTP API and data format
+- **Authentication** covers the page, assets, API, export, metrics and the Socket.IO
+  handshake; `/healthz` stays public for health checks. After 10 failed attempts in
+  5 minutes a client is locked out (HTTP 429 with `Retry-After`).
+- **Redaction** happens once on the server, so the live stream, history replay,
+  `/api/attacks` and exports all carry the same view. Aggregates count the raw values.
+- **Browser hardening**: a strict CSP (`script-src 'self'`, no inline script or style),
+  `nosniff`, a strict referrer policy and self-hosted, hash-verified third-party assets.
+- Terminate **TLS** at a reverse proxy (Caddy, nginx, Traefik) that forwards WebSocket
+  upgrades, and set `TRUSTED_PROXY_HOPS=1` so lockouts see real client addresses.
+
+See [docs/OPERATIONS.md](docs/OPERATIONS.md) for deployment details and a reverse-proxy
+example, and [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+## HTTP API, Socket.IO and data format
 
 | Endpoint | Description |
-|----------|-------------|
-| `GET /` | Dashboard UI |
-| `GET /healthz` | Liveness probe — status, version, uptime, buffered events |
-| `GET /api/config` | Map target marker (`lat`, `lon`, `label`) and `MAX_RECENT` |
-| `GET /api/attacks?limit=N` | Last N buffered events, capped at `MAX_RECENT` |
-| `GET /api/timeline?minutes=M` | Attacks bucketed per minute, `M` between 1 and 1440 |
+|---|---|
+| `GET /` | Dashboard |
+| `GET /healthz` | Liveness: status, version, uptime, buffered events (never requires auth) |
+| `GET /api/config` | Map target, buffer size, version, demo/privacy/geo/basemap settings |
+| `GET /api/attacks?limit=N` | Newest N buffered events, oldest first |
+| `GET /api/stats` | Totals, unique sources, last-60s rate, top lists, 30-minute timeline |
+| `GET /api/timeline?minutes=M` | Events per minute for the last M minutes (1–1440) |
+| `GET /api/export?format=csv\|json&limit=N` | Download buffered events |
+| `GET /metrics` | Prometheus metrics (with `METRICS_ENABLED=1`) |
 
-Socket.IO: every new attempt is broadcast on the `attack` event, and the
-recent history is replayed to each client on connect (the client de-duplicates
-replays, so a reconnect never inflates the counters).
+Socket.IO: clients that connect with `auth: {protocol: 2}` receive one `history`
+batch and a `stats` snapshot, then `attack` events and `stats` updates (at most every
+2 seconds). Other clients get the history replayed as individual `attack` events.
 
-Every attempt is one JSON line in the shared log:
+Each attempt is one JSON line in the honeypot log:
 
 ```json
-{
-  "timestamp": "2026-11-20T17:42:10.512000+00:00",
-  "src_ip": "203.0.113.7",
-  "src_port": 51234,
-  "username": "admin",
-  "password": "123456",
-  "success": false
-}
+{"timestamp": "2026-12-06T17:42:10.512000+00:00", "src_ip": "203.0.113.7", "src_port": 51234,
+ "username": "admin", "password": "123456", "success": false, "client_version": "SSH-2.0-Go"}
 ```
 
-The dashboard enriches each record in memory with `country`, `country_code`,
-`city`, `lat`, `lon`, `asn` and `org` — the log file itself stays untouched.
+The dashboard adds `country`, `country_code`, `city`, `lat`, `lon`, `asn`, `org`, an
+event `id` and the map `target` in memory; the log file is never modified. Full
+reference: [docs/API.md](docs/API.md).
 
-## 📈 Optional monitoring stack
+## Monitoring
 
 ```bash
-docker compose -f docker-compose.monitoring.yml up -d
+docker compose up -d                                         # dashboard exposes /metrics
+docker compose -f docker-compose.monitoring.yml up -d        # Prometheus, Grafana, Loki
 ```
 
-Grafana runs on **http://localhost:3000** (default `admin` / `change-me` — set
-your own password before exposing it). Promtail ships the JSONL attack log into
-Loki, and Prometheus scrapes node metrics via node-exporter. The main
-`docker compose up` stack is unaffected; the two can run side by side.
+Grafana runs on **http://localhost:3000** (`admin` / `change-me` — change it before
+exposing it). Prometheus scrapes node-exporter and the dashboard's
+`live_attack_map_*` metrics (events by origin, unique sources, geolocation outcomes,
+queue depth, connected clients); Promtail ships the attack log into Loki.
 
-## 📁 Project Structure
+## Development
+
+```bash
+pip install -r requirements.txt -c requirements-lock.txt
+pip install -e ".[dev]"
+make lint            # ruff check + format check
+make test            # pytest (unit, integration, a real SSH handshake over TCP)
+make coverage        # with a 90% floor (CI enforces it)
+make test-js         # node --test: pure client logic
+make audit           # pip-audit on the locked dependencies
+pip install -e ".[e2e]" && python -m playwright install chromium
+make test-e2e        # browser tests: strict-CSP run, auth, offline mode, export
+```
+
+Browser assets are vendored from pinned npm releases with
+`python tools/vendor_assets.py`, which verifies each tarball's registry integrity and
+records SHA-256 digests in `dashboard/static/vendor/MANIFEST.json`; a test fails if a
+vendored file drifts. CI runs the test suite on Python 3.10–3.14 and every other check
+above once, plus a clean wheel install, a Docker smoke test and CodeQL analysis. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Architecture and project layout
+
+```mermaid
+graph LR
+    A[Internet scanners] -->|SSH attempt| B(Honeypot<br/>paramiko)
+    B -->|JSON line| C[(attacks.jsonl)]
+    C -->|tail| D[Dashboard<br/>Flask + Socket.IO]
+    D -->|geolocate| G{{ipwho.is / MaxMind / none}}
+    D -->|history, attack, stats| E[Browser<br/>Leaflet + Chart.js]
+    D -->|REST / export / metrics| F[API clients, Prometheus]
+```
 
 ```text
-live-attack-map/
-├── .github/
-│   ├── workflows/ci.yml        # CI: lint + tests on Python 3.10-3.12
-│   └── workflows/release.yml   # tag a vX.Y.Z release → build + GitHub Release
-├── honeypot/                   # Fake SSH server (paramiko)
-│   └── server.py
-├── dashboard/                  # Flask + SocketIO backend
-│   ├── app.py                  # Web server + WebSocket streaming
-│   ├── geo.py                  # IP geolocation (ipwho.is over HTTPS, cached)
-│   ├── tailer.py               # Partial-line and rotation-safe JSONL follower
-│   └── templates/index.html    # Leaflet map + stats panel
-├── tools/
-│   └── seed.py                 # Demo attack generator
-├── api/
-│   └── index.py                # Serverless entry for the Vercel demo (dashboard only)
-├── tests/                      # pytest suite
-├── monitoring/                 # Config for the optional Loki/Grafana/Prometheus stack
-├── Dockerfile
-├── docker-compose.yml
-├── docker-compose.monitoring.yml
-├── render.yaml                 # One-click Render blueprint (demo mode)
-├── vercel.json                 # Vercel routing for the serverless demo
-├── Makefile
-└── pyproject.toml
+honeypot/server.py        SSH honeypot: handshake, credential capture, limits, rotation
+dashboard/app.py          Flask + Socket.IO app: routes, stream, background workers
+dashboard/config.py       validated settings from environment variables
+dashboard/tailer.py       rotation-safe JSONL follower with exact start-up hand-over
+dashboard/records.py      normalisation of untrusted log records
+dashboard/geo.py          geolocation providers, cache, back-off
+dashboard/stats.py        bounded server-side aggregates
+dashboard/privacy.py      credential and address redaction
+dashboard/security.py     CSP/headers, Basic auth gate, token bucket
+dashboard/export.py       CSV/JSON export
+dashboard/metrics.py      Prometheus exposition
+dashboard/demo.py         synthetic demo traffic
+dashboard/static/         app.js, core.js (pure logic), CSS, vendored libraries and fonts
+tools/                    seed.py (demo records to a file), vendor_assets.py
+tests/                    pytest suite, tests/js (Node), tests/e2e (Playwright)
+api/index.py              Vercel serverless entry (demo dashboard)
 ```
 
-## 🛠️ Tech Stack
+How the pieces interact (threads, start-up hand-over, protocol): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-- **Python 3.10+** — Flask, Flask-SocketIO, Paramiko, Requests
-- **Leaflet.js** — interactive dark world map
-- **Chart.js** — attacks-per-minute timeline
-- **WebSocket (Socket.IO)** — real-time event streaming
-- **Docker & docker-compose** — containerized deployment
-- **GitHub Actions** — CI on every push/PR, tagged releases built automatically
+## Troubleshooting
 
-## Responsible Use and Data Handling
+- **The map has no background** — the tile server is unreachable or blocked; the
+  dashboard switches to its built-in map after a few failed tiles. Set
+  `BASEMAP=offline` to skip the tiles altogether.
+- **`ConfigError: ...` at start-up** — the message names the variable and the accepted values.
+- **Everything shows as "Unknown"** — the geolocation provider is unreachable and
+  backing off (check `/metrics` or the logs), or `GEO_PROVIDER=none`.
+- **Live updates stop behind a proxy** — the proxy must forward WebSocket upgrades;
+  Socket.IO falls back to long-polling otherwise. Run a single dashboard process.
 
-This is a defensive security and threat-intelligence tool. Run it only on infrastructure you own or are explicitly authorized to monitor. The honeypot never grants shell access or executes attacker commands; it records authentication attempts and rejects them.
+More in [docs/OPERATIONS.md](docs/OPERATIONS.md#troubleshooting).
 
-**Treat `logs/attacks.jsonl` as sensitive data.** The current implementation stores submitted usernames and passwords in plaintext, alongside source IP addresses and timestamps. Restrict filesystem and dashboard access, protect backups, define a retention period, and never publish or share raw logs. Redact credentials and personal data before using records in reports or screenshots. This project does not currently provide credential redaction or an automated retention policy.
+## Responsible use and data handling
 
-For geolocation, globally routable source IP addresses are sent to ipwho.is over HTTPS; private, loopback, link-local, multicast, and reserved addresses are not sent to that provider. Geolocation is approximate and should not be treated as attribution. Attack data may identify innocent parties behind shared or reassigned addresses.
+This is a defensive security and threat-intelligence tool. Run it only on
+infrastructure you own or are explicitly authorized to monitor. The honeypot never
+grants shell access or executes attacker commands; it records authentication attempts
+and rejects them.
 
-## 🗺️ Roadmap
+**Treat `logs/attacks.jsonl` as sensitive data.** It holds submitted usernames and
+passwords in plaintext — some may be real credentials leaked elsewhere — alongside
+source addresses and timestamps. Restrict access to the file and its backups, enable
+the dashboard's authentication and redaction before exposing it, set a retention
+period (`--max-log-mb` and `--log-backups` rotate and delete old data), and redact
+credentials and personal data before sharing records or screenshots.
 
-- [x] Attack timeline chart (shipped)
-- [ ] Telegram / email alerting on new attacks
-- [ ] CSV / JSON export of attack data
+With the default provider, globally routable source addresses are sent to ipwho.is
+over HTTPS (private, loopback, link-local, multicast and reserved addresses never
+are); `GEO_PROVIDER=maxmind` or `none` keeps them on the host. Geolocation is
+approximate and is not attribution: addresses are shared, reassigned and spoofed.
+
+## Roadmap
+
+- [x] Attack timeline chart
+- [x] CSV / JSON export of attack data
+- [x] Offline geolocation and an offline basemap
+- [ ] Telegram / email / webhook alerting on new attackers
 - [ ] Additional fake services (HTTP, FTP, Telnet)
 - [ ] Attack origin heatmap (time-of-day analysis)
 
-## 🤝 Contributing
+## Contributing and license
 
-Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines, and please run `ruff check .` and `pytest -v` before opening a PR.
-
-## 📄 License
-
-MIT © 2026 [Abolfazlrwm](https://github.com/Abolfazlrwm)
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Released under the
+[MIT License](LICENSE) © 2026 [Abolfazlrwm](https://github.com/Abolfazlrwm). Bundled
+third-party assets keep their own licenses (see `dashboard/static/vendor/`).

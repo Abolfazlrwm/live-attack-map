@@ -13,7 +13,7 @@ services:
     name: live-attack-map-demo
     runtime: docker
     plan: free
-    healthCheckPath: /
+    healthCheckPath: /healthz
     envVars:
       - key: LOG_PATH
         value: /tmp/attacks.jsonl

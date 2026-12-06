@@ -6,31 +6,102 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added
-- Interactive demo map: when `SEED_DEMO` is on, clicking anywhere on the map
-  launches a simulated attack from that spot toward the honeypot. The server
-  generates every field except the clicked coordinates and rate-limits each
-  client, so real deployments stay clean and the feed cannot be flooded.
-- Phosphor-green terminal theme for the dashboard (green-tinted Esri basemap,
-  red threat traces), replacing the carbon-and-amber palette.
-- One-click "Deploy with Vercel" button next to the Render blueprint.
-- Demo deployments now stay alive: alongside `SEED_DEMO`, the dashboard runs a
-  synthetic attack stream (one record every few seconds, jittered by
-  `SEED_DRIP_SECONDS`) so the map keeps moving while people watch.
-- Seeded records are spread over the last 30 minutes (`SEED_SPREAD`) instead of
-  all sharing one timestamp, so the per-minute chart shows a believable
-  distribution right after a demo instance boots.
-- Dashboard redesign: an operations-console layout — UTC clock, link status
-  indicator, crosshair target marker with impact rings, meter bars in the top
-  lists and a credentials column in the live feed. Feed and counters behave
-  exactly as before, including reconnect de-duplication.
+## [2.2.0] - 2026-12-06
+
+A hardening release built on the unreleased dashboard redesign. Defects found in the
+engineering audit (docs/AUDIT.md) were reproduced on 2.1.0 before being fixed and ship
+with regression tests. Nothing is removed and every new setting defaults to the previous
+behaviour; see docs/OPERATIONS.md#upgrading-from-21x.
+
+### Security
+- The page no longer loads scripts, styles or fonts from unpkg, cdn.socket.io, jsDelivr
+  or Google Fonts (no Subresource Integrity, one visitor IP leak per CDN). All assets are
+  vendored from pinned npm releases, verified against registry integrity and checked by
+  the test-suite against `static/vendor/MANIFEST.json`.
+- Strict Content-Security-Policy (`script-src 'self'`, no inline script or style) plus
+  `nosniff`, `Referrer-Policy`, `Permissions-Policy` and COOP headers on every response.
+  `FRAME_ANCESTORS` optionally restricts embedding.
+- Optional HTTP Basic authentication (`DASHBOARD_USERNAME`/`DASHBOARD_PASSWORD`) for the
+  page, API, export, metrics and the Socket.IO handshake, with constant-time comparison
+  and lockout after 10 failures in 5 minutes. `TRUSTED_PROXY_HOPS` makes lockouts and logs
+  see real client addresses behind a reverse proxy.
+- Credential and address redaction: `CREDENTIAL_DISPLAY=full|masked|hidden` and
+  `MASK_SOURCE_IPS`, applied server-side to the stream, replay, API and exports.
+- Simulated demo launches are capped globally (3/s, bursts of 10); before, opening more
+  sockets multiplied the per-socket limit.
+- Client addresses are sanitised before logging (a forged `X-Forwarded-For` could split
+  log lines). Event ids are keyed hashes, so they leak nothing about hidden fields.
+- Multicast addresses are never sent to the geolocation provider.
 
 ### Fixed
-- The demo map is no longer blank: CARTO started rejecting unauthenticated
-  tile requests ("API KEY REQUIRED"), so the basemap switched to the Esri
-  dark gray canvas (base + reference labels), which needs no API key.
-- Demo instances no longer show "0 attacks in the last 60 s" a few minutes
-  after boot, because every seeded record previously shared the same timestamp.
+- History replay published log records newest-first: `/api/attacks?limit=N` returned the
+  oldest events, the live feed listed the oldest rows on top, and a full buffer evicted
+  the newest history.
+- Records written while the dashboard started could be lost between the history read and
+  the first tail poll; a log deleted and re-created after start-up skipped its first
+  records.
+- `SEED_DEMO` seeded nothing under gunicorn (Docker, Render), and under the development
+  server it appended 60 synthetic rows to the real honeypot log on every restart.
+- "Total events" froze at 500 and the timeline only counted the newest `MAX_RECENT`
+  events (900 attacks in 30 minutes showed as 500).
+- A failed geolocation was cached for 24 hours; a provider outage now triggers back-off
+  instead of one failing request per attacking address.
+- Passwords that are not valid UTF-8 were logged as a Python bytes repr (`b'\xff...'`).
+- A malformed environment variable crashed the import with a bare `ValueError`;
+  out-of-range values (`TARGET_LAT=91`, `PORT=0`) were accepted.
+- The log-tail and demo workers died on the first unexpected error while the page kept
+  showing LINK LIVE; malformed log records (non-numeric coordinates, huge fields) reached
+  the browser.
+- The wheel shipped neither the HTML template nor the `tools` package, so an installed
+  dashboard answered every page with `TemplateNotFound` and crashed in demo mode.
+- The live feed showed local time next to a UTC clock and a UTC chart axis.
+- The client animated every replayed event on connect (up to 500 beams and timers) and
+  rebuilt all top lists per event; background tabs accumulated animations.
+- Secondary text failed WCAG AA contrast (2.7:1); it now meets 4.5:1 on every surface.
+- The demo map is no longer blank: CARTO started rejecting unauthenticated tile requests
+  ("API KEY REQUIRED"), so the basemap switched to the Esri dark gray canvas.
+- Demo instances no longer show "0 attacks in the last 60 s" a few minutes after boot.
+
+### Added
+- `GET /api/stats` and the `stats` Socket.IO event: server-side aggregates over every
+  processed event in bounded memory (totals, unique sources, last-60s rate, top
+  countries/usernames/passwords/SSH clients, timeline).
+- `GET /api/export?format=csv|json` with spreadsheet formula-injection protection, and
+  export buttons in the header.
+- `GET /metrics` (Prometheus, `METRICS_ENABLED=1`), scraped by the bundled monitoring stack.
+- Offline geolocation from MaxMind GeoLite2/GeoIP2 databases (`GEO_PROVIDER=maxmind`,
+  `GEOIP_CITY_DB`, `GEOIP_ASN_DB`) or none at all (`GEO_PROVIDER=none`).
+- Built-in Natural Earth basemap used automatically when tiles cannot load, or always
+  with `BASEMAP=offline` (no third-party requests).
+- Honeypot: the client's SSH banner (`client_version`), per-IP connection caps
+  (`--max-per-ip`, default 10), IPv6/dual-stack listening (`--host ::`), opt-in log
+  rotation with retention (`--max-log-mb`, `--log-backups`) and clean `SIGTERM` shutdown.
+- Socket.IO protocol 2: one `history` batch and a `stats` snapshot on connect.
+  Clients that do not opt in keep the per-event replay.
+- Dashboard: DEMO DATA badge, SSH clients panel, connection-loss notices, keyboard
+  shortcut that ignores typing, ARIA live regions.
+- Interactive demo map: with `SEED_DEMO`, clicking the map launches a simulated attack
+  from that spot; the server generates every field except the coordinates.
+- Demo deployments stay alive with a synthetic stream (`SEED_DRIP_SECONDS`), and seeded
+  history is spread over the last 30 minutes (`SEED_SPREAD`).
+- Operations-console redesign: graphite-slate theme with amber/ember accents, UTC clock,
+  link indicator, crosshair target, curved attack beams with impact rings, threat-pressure
+  gauge, stream hold (H), boot splash, meter bars and a credentials column.
+- One-click "Deploy with Vercel" button and serverless entry next to the Render blueprint.
+- Console entry points: `live-attack-map-dashboard`, `live-attack-map-honeypot`,
+  `live-attack-map-seed`; `geoip`, `dev` and `e2e` extras.
+
+### Changed
+- `docker-compose.yml` runs the dashboard with gunicorn (it used the Werkzeug development
+  server); the image binds `$PORT` via `gunicorn.conf.py` and only `logs/` and `data/` are
+  writable by the unprivileged user.
+- Runtime dependencies are locked in `requirements-lock.txt` for Docker, CI and releases;
+  Dependabot also tracks the Docker base image.
+- Start-up reads only the tail of the attack log: 1776 ms -> 5 ms on a 189 MB log.
+- The geolocation cache is a true LRU; provider answers are validated.
+- CI covers Python 3.10-3.14 with a 90% coverage floor, Node unit tests, Playwright
+  browser tests, pip-audit, a clean wheel install, a Docker smoke test and CodeQL.
+  Releases verify the tag against the package version and run the suite first.
 
 ## [2.1.0] - 2026-12-03
 
