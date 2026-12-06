@@ -40,8 +40,18 @@ Repository = "https://github.com/Abolfazlrwm/live-attack-map"
 Issues = "https://github.com/Abolfazlrwm/live-attack-map/issues"
 Changelog = "https://github.com/Abolfazlrwm/live-attack-map/blob/main/CHANGELOG.md"
 
+[project.scripts]
+live-attack-map-dashboard = "dashboard.app:main"
+live-attack-map-honeypot = "honeypot.server:main"
+live-attack-map-seed = "dashboard.demo:main"
+
 [tool.setuptools.dynamic]
 version = { attr = "dashboard.__version__" }
+
+[tool.setuptools.package-data]
+# Without this the wheel shipped no template or static assets, and an
+# installed dashboard answered every page request with TemplateNotFound.
+dashboard = ["templates/*.html", "static/**/*"]
 
 [tool.ruff]
 line-length = 100
