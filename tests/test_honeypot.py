@@ -50,3 +50,21 @@ def test_channel_requests_are_denied():
     server = FakeSSHServer(Path("unused.jsonl"), "8.8.8.8", 2222)
     assert server.check_channel_request("session", 0) != 0
     assert server.get_allowed_auths("root") == "password"
+
+
+def test_non_utf8_password_bytes_are_logged_verbatim(tmp_path):
+    # Regression: paramiko passes undecodable passwords as bytes and the log
+    # used to contain the Python repr "b'\\xffpass'".
+    log_path = tmp_path / "attacks.jsonl"
+    server = FakeSSHServer(log_path, "8.8.8.8", 2222)
+    server.check_auth_password("root", b"\xffpass\xe9")
+    record = json.loads(log_path.read_text(encoding="utf-8"))
+    assert record["password"] == "\\xffpass\\xe9"
+
+
+def test_valid_utf8_passwords_are_unchanged(tmp_path):
+    log_path = tmp_path / "attacks.jsonl"
+    server = FakeSSHServer(log_path, "8.8.8.8", 2222)
+    server.check_auth_password("админ", "pässwörd")
+    record = json.loads(log_path.read_text(encoding="utf-8"))
+    assert (record["username"], record["password"]) == ("админ", "pässwörd")

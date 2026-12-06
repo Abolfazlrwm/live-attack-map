@@ -32,6 +32,21 @@ MAX_PASSWORD_LENGTH = 1024
 _log_lock = threading.Lock()
 
 
+def credential_text(value: object, max_length: int) -> str:
+    """Render a submitted credential as loggable text.
+
+    paramiko hands over passwords that are not valid UTF-8 as raw ``bytes``;
+    ``str()`` would log the Python repr (``"b'\\xff...'"``). Undecodable bytes
+    are kept as unambiguous ``\\xNN`` escapes instead, so the exact value an
+    attacker sent stays recoverable from the log.
+    """
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8", errors="backslashreplace")
+    else:
+        text = str(value)
+    return text[:max_length]
+
+
 def ensure_host_key(path: Path = HOST_KEY_PATH) -> paramiko.RSAKey:
     """Generate (or load) a persistent SSH host key."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,8 +99,8 @@ class FakeSSHServer(paramiko.ServerInterface):
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "src_ip": self.src_ip,
             "src_port": self.src_port,
-            "username": str(username)[:MAX_USERNAME_LENGTH],
-            "password": str(password)[:MAX_PASSWORD_LENGTH],
+            "username": credential_text(username, MAX_USERNAME_LENGTH),
+            "password": credential_text(password, MAX_PASSWORD_LENGTH),
             "success": False,
         }
         log_attack(self.log_path, record)
