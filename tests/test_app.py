@@ -253,3 +253,40 @@ def test_load_recent_returns_the_newest_records_oldest_first(tmp_path, monkeypat
     with log_path.open("a", encoding="utf-8") as handle:
         handle.write("not json\n[1, 2]\n")
     assert [record["username"] for record in app_module.load_recent(3)] == ["user9"]
+
+
+def test_demo_history_is_published_in_memory_and_never_written_to_the_log(tmp_path, monkeypatch):
+    # Regression: demo seeding appended 60 fabricated rows to LOG_PATH (often
+    # the real honeypot log) on every restart.
+    log_path = tmp_path / "attacks.jsonl"
+    monkeypatch.setattr(app_module, "LOG_PATH", log_path)
+
+    assert app_module.seed_demo_history() == app_module.settings.seed_count
+    with app_module._recent_lock:
+        records = list(app_module._recent)
+    assert len(records) == app_module.settings.seed_count
+    assert all(record["demo"] is True for record in records)
+    stamps = [app_module.parse_timestamp(record["timestamp"]) for record in records]
+    assert stamps == sorted(stamps)
+    assert not log_path.exists()
+
+
+def test_background_services_seed_demo_data_without_main(tmp_path, monkeypatch):
+    # Regression: SEED_DEMO only seeded inside main(), so WSGI servers such as
+    # gunicorn (the Docker/Render default) started with an empty demo map.
+    started = []
+    monkeypatch.setenv("SEED_DEMO", "1")
+    monkeypatch.setitem(app_module.app.config, "TESTING", False)
+    monkeypatch.setattr(app_module, "_services_started", False)
+    monkeypatch.setattr(app_module, "_tailer", LogTailer(tmp_path / "missing.jsonl"))
+    monkeypatch.setattr(
+        app_module.socketio, "start_background_task", lambda target: started.append(target)
+    )
+
+    app_module.start_background_services()
+    app_module.start_background_services()  # idempotent
+
+    with app_module._recent_lock:
+        assert len(app_module._recent) == app_module.settings.seed_count
+    assert app_module._demo_worker in started
+    assert len(started) == 3  # geo worker, tail worker, demo stream - exactly once

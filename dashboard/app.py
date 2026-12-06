@@ -23,6 +23,7 @@ from flask_socketio import SocketIO, emit
 
 from . import __version__
 from .config import Settings, demo_mode_enabled
+from .demo import generate_history, make_attack
 from .geo import geolocate, is_public_ip
 from .tailer import LogTailer, read_tail
 
@@ -174,9 +175,21 @@ def _demo_mode() -> bool:
 
 def _next_demo_record(origin: dict | None = None) -> dict:
     """One synthetic attack record for demo deployments."""
-    from tools.seed import make_attack
-
     return make_attack(origin=origin)
+
+
+def seed_demo_history() -> int:
+    """Publish ``SEED_COUNT`` synthetic records spread over the last ``SEED_SPREAD`` minutes.
+
+    Demo history goes straight into the in-memory stream. It is never written
+    to ``LOG_PATH``, which may be a real honeypot's log, so every restart of a
+    demo deployment no longer appends another batch of fabricated rows to
+    collected data. Returns the number of records published.
+    """
+    records = generate_history(settings.seed_count, settings.seed_spread_minutes)
+    for record in records:
+        queue_record(record)
+    return len(records)
 
 
 def _demo_worker() -> None:
@@ -192,7 +205,11 @@ def _demo_worker() -> None:
 
 
 def start_background_services() -> None:
-    """Start the log follower and geolocation worker exactly once per process."""
+    """Start the log follower and geolocation worker exactly once per process.
+
+    Runs on the first HTTP request or Socket.IO connection, so it behaves the
+    same under ``python -m dashboard.app``, gunicorn and serverless entries.
+    """
     global _services_started
     if app.config.get("TESTING"):
         return
@@ -204,10 +221,15 @@ def start_background_services() -> None:
         socketio.start_background_task(_geo_worker)
         replayed = replay_history()
         socketio.start_background_task(_tail_worker)
+        seeded = 0
         if _demo_mode():
+            seeded = seed_demo_history()
             socketio.start_background_task(_demo_worker)
         logger.info(
-            "Dashboard background services started (log=%s, replayed=%d)", LOG_PATH, replayed
+            "Dashboard background services started (log=%s, replayed=%d, demo seeded=%d)",
+            LOG_PATH,
+            replayed,
+            seeded,
         )
 
 
@@ -334,14 +356,6 @@ def on_disconnect() -> None:
 
 def main() -> None:
     logging.basicConfig(level=settings.log_level)
-    if _demo_mode():
-        from tools.seed import seed_attacks
-
-        seed_attacks(
-            count=settings.seed_count,
-            log_path=LOG_PATH,
-            spread_minutes=settings.seed_spread_minutes,
-        )
     start_background_services()
     logger.info("Dashboard listening on http://%s:%s", settings.host, settings.port)
     socketio.run(

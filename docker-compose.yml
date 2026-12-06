@@ -20,7 +20,8 @@ services:
 
   dashboard:
     build: .
-    command: ["python", "-m", "dashboard.app"]
+    # The image's default command runs gunicorn (production WSGI server);
+    # demo seeding happens in-process, so no dev-server override is needed.
     ports:
       - "8080:8080"
     environment:
