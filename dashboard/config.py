@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from .geo import PROVIDERS as GEO_PROVIDERS
 from .privacy import CREDENTIAL_MODES
 from .security import parse_frame_ancestors
 
@@ -159,6 +160,10 @@ class Settings:
     credential_display: str = "full"
     #: Reduce source addresses to their /24 (IPv4) or /48 (IPv6) network.
     mask_source_ips: bool = False
+    #: Geolocation backend: ipwhois (HTTPS API), maxmind (local .mmdb) or none.
+    geo_provider: str = "ipwhois"
+    geoip_city_db: Path | None = None
+    geoip_asn_db: Path | None = None
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -175,6 +180,15 @@ class Settings:
             raise ConfigError(
                 f"DASHBOARD_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters"
             )
+        geo_provider = env.choice("GEO_PROVIDER", cls.geo_provider, GEO_PROVIDERS)
+        city_db = env.raw("GEOIP_CITY_DB")
+        asn_db = env.raw("GEOIP_ASN_DB")
+        if geo_provider == "maxmind":
+            if not city_db:
+                raise ConfigError("GEO_PROVIDER=maxmind requires GEOIP_CITY_DB (a .mmdb file)")
+            for name, value in (("GEOIP_CITY_DB", city_db), ("GEOIP_ASN_DB", asn_db)):
+                if value and not Path(value).is_file():
+                    raise ConfigError(f"{name} does not point to a file: {value}")
         return cls(
             host=env.text("HOST", cls.host),
             port=env.integer("PORT", cls.port, minimum=1, maximum=65535),
@@ -203,6 +217,9 @@ class Settings:
                 "CREDENTIAL_DISPLAY", cls.credential_display, CREDENTIAL_MODES
             ),
             mask_source_ips=env.flag("MASK_SOURCE_IPS", default=False),
+            geo_provider=geo_provider,
+            geoip_city_db=Path(city_db) if city_db else None,
+            geoip_asn_db=Path(asn_db) if asn_db else None,
         )
 
     def __repr__(self) -> str:

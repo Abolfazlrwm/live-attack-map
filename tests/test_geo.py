@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import pytest
+
 from dashboard import geo
+from dashboard.config import ConfigError, Settings
 
 
 class FakeResponse:
@@ -237,3 +240,110 @@ def test_ipwhois_accepts_a_string_asn(monkeypatch):
     result = geo.geolocate("1.1.1.1")
     assert result["asn"] == "AS13335"
     assert result["org"] == "Cloudflare"
+
+
+class FakeReader:
+    """Stands in for maxminddb.Reader: a dict lookup with optional failure."""
+
+    def __init__(self, records, error=None):
+        self.records = records
+        self.error = error
+
+    def get(self, ip):
+        if self.error:
+            raise self.error
+        return self.records.get(ip)
+
+
+GEOLITE_CITY = {
+    "city": {"names": {"en": "London", "de": "London"}},
+    "country": {"iso_code": "GB", "names": {"en": "United Kingdom"}},
+    "location": {"latitude": 51.5142, "longitude": -0.0931, "accuracy_radius": 10},
+}
+
+
+def test_maxmind_provider_maps_geolite_records():
+    provider = geo.MaxMindProvider(
+        FakeReader({"81.2.69.142": GEOLITE_CITY}),
+        FakeReader(
+            {
+                "81.2.69.142": {
+                    "autonomous_system_number": 20712,
+                    "autonomous_system_organization": "Andrews & Arnold Ltd",
+                }
+            }
+        ),
+    )
+    result = geo.Geolocator(provider, clock=FakeClock()).lookup("81.2.69.142")
+    assert result == {
+        "country": "United Kingdom",
+        "country_code": "GB",
+        "city": "London",
+        "lat": 51.5142,
+        "lon": -0.0931,
+        "asn": "AS20712",
+        "org": "Andrews & Arnold Ltd",
+    }
+
+
+def test_maxmind_provider_falls_back_to_registered_country_without_asn_db():
+    record = {"registered_country": {"iso_code": "DE", "names": {"en": "Germany"}}}
+    provider = geo.MaxMindProvider(FakeReader({"8.8.8.8": record}))
+    result = geo.Geolocator(provider, clock=FakeClock()).lookup("8.8.8.8")
+    assert (result["country"], result["country_code"], result["asn"]) == ("Germany", "DE", "")
+    assert result["lat"] is None  # country-level records have no point to plot
+
+
+def test_maxmind_miss_is_unknown_and_a_broken_database_is_an_outage():
+    locator = geo.Geolocator(geo.MaxMindProvider(FakeReader({})), clock=FakeClock())
+    assert locator.lookup("8.8.8.8")["country"] == "Unknown"
+    assert not locator.suspended
+
+    broken = geo.MaxMindProvider(FakeReader({}, error=RuntimeError("corrupt database")))
+    locator = geo.Geolocator(broken, clock=FakeClock())
+    assert locator.lookup("8.8.8.8")["country"] == "Unknown"
+    assert locator.suspended
+
+
+def test_maxmind_keeps_asn_data_for_addresses_missing_from_the_city_database():
+    asn = FakeReader(
+        {
+            "1.128.0.0": {
+                "autonomous_system_number": 1221,
+                "autonomous_system_organization": "Telstra",
+            }
+        }
+    )
+    provider = geo.MaxMindProvider(FakeReader({}), asn)
+    result = geo.Geolocator(provider, clock=FakeClock()).lookup("1.128.0.0")
+    assert (result["country"], result["asn"], result["org"]) == ("Unknown", "AS1221", "Telstra")
+
+
+def test_null_provider_never_resolves_and_never_touches_the_network(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("GEO_PROVIDER=none must not make requests")
+
+    monkeypatch.setattr(geo.requests, "get", fail)
+    locator = geo.Geolocator(geo.create_provider("none"), clock=FakeClock())
+    assert locator.lookup("8.8.8.8") == geo.UNKNOWN
+
+
+def test_create_provider_validates_its_arguments():
+    assert isinstance(geo.create_provider("ipwhois"), geo.IpWhoIsProvider)
+    with pytest.raises(ValueError, match="City database"):
+        geo.create_provider("maxmind")
+    with pytest.raises(ValueError, match="unknown geolocation provider"):
+        geo.create_provider("whois.example")
+
+
+def test_geo_settings_are_validated(tmp_path):
+    with pytest.raises(ConfigError, match="requires GEOIP_CITY_DB"):
+        Settings.from_env({"GEO_PROVIDER": "maxmind"})
+    with pytest.raises(ConfigError, match="does not point to a file"):
+        Settings.from_env({"GEO_PROVIDER": "maxmind", "GEOIP_CITY_DB": str(tmp_path / "x")})
+    database = tmp_path / "GeoLite2-City.mmdb"
+    database.write_bytes(b"placeholder")
+    settings = Settings.from_env({"GEO_PROVIDER": "MaxMind", "GEOIP_CITY_DB": str(database)})
+    assert (settings.geo_provider, settings.geoip_city_db) == ("maxmind", database)
+    with pytest.raises(ConfigError, match="GEO_PROVIDER must be one of"):
+        Settings.from_env({"GEO_PROVIDER": "ip-api"})

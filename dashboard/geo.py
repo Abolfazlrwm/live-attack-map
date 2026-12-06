@@ -8,6 +8,13 @@ into this module, so sending them to a third party over plain HTTP (ip-api.com's
 free tier) would disclose which addresses are attacking the site to anyone who
 can observe the traffic. ipwho.is offers the same lookup over HTTPS for free.
 
+Two alternatives keep every address on the host (``GEO_PROVIDER``):
+
+* ``maxmind`` reads a local MaxMind GeoLite2/GeoIP2 City database (plus an
+  optional ASN database) with the ``maxminddb`` package: offline, no rate
+  limits, no third party learns who is attacking the honeypot;
+* ``none`` disables geolocation entirely (events are listed, not plotted).
+
 Lookups go through a :class:`Geolocator`, which adds an LRU cache, a short
 negative cache for failures, and exponential backoff while a provider is down,
 so an outage costs at most one request per backoff window instead of one
@@ -22,6 +29,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
+from pathlib import Path
 from typing import Protocol
 
 import requests
@@ -51,6 +59,7 @@ UNKNOWN: dict[str, object] = {
     "org": "",
 }
 RESERVED: dict[str, object] = {**UNKNOWN, "country": "Private / reserved"}
+PROVIDERS = ("ipwhois", "maxmind", "none")
 
 
 class GeoLookupError(Exception):
@@ -143,6 +152,91 @@ class IpWhoIsProvider:
             "asn": f"AS{asn}" if asn.isdigit() and int(asn) > 0 else "",
             "org": connection.get("org") or connection.get("isp"),
         }
+
+
+class _Reader(Protocol):
+    def get(self, ip: str) -> object: ...
+
+
+def _english_name(node: object) -> str:
+    if not isinstance(node, dict):
+        return ""
+    names = node.get("names")
+    return names.get("en", "") if isinstance(names, dict) else ""
+
+
+class MaxMindProvider:
+    """Offline lookups in MaxMind GeoLite2/GeoIP2 databases (``.mmdb``).
+
+    Construct with :meth:`open` for database paths; the constructor accepts
+    any objects with a ``get(ip)`` method so the mapping is testable.
+    """
+
+    name = "maxmind"
+
+    def __init__(self, city: _Reader, asn: _Reader | None = None) -> None:
+        self._city = city
+        self._asn = asn
+
+    @classmethod
+    def open(cls, city_db: Path, asn_db: Path | None = None) -> MaxMindProvider:
+        try:
+            import maxminddb
+        except ImportError as error:  # pragma: no cover - depends on the install
+            raise RuntimeError(
+                "GEO_PROVIDER=maxmind needs the maxminddb package "
+                "(pip install 'live-attack-map[geoip]')"
+            ) from error
+        city = maxminddb.open_database(str(city_db))
+        asn = maxminddb.open_database(str(asn_db)) if asn_db else None
+        return cls(city, asn)
+
+    def lookup(self, ip: str, timeout: float) -> dict[str, object]:
+        try:
+            city = self._city.get(ip) or {}
+            asn = (self._asn.get(ip) or {}) if self._asn is not None else {}
+        except (ValueError, RuntimeError, OSError) as error:
+            raise GeoLookupError(f"MaxMind lookup failed: {error}", outage=True) from error
+        city = city if isinstance(city, dict) else {}
+        asn = asn if isinstance(asn, dict) else {}
+        if not city and not asn:
+            raise GeoLookupError(f"{ip} is not in the MaxMind database", outage=False)
+        country = city.get("country") or city.get("registered_country") or {}
+        location = city.get("location") if isinstance(city.get("location"), dict) else {}
+        number = asn.get("autonomous_system_number")
+        return {
+            "country": _english_name(country),
+            "country_code": country.get("iso_code", "") if isinstance(country, dict) else "",
+            "city": _english_name(city.get("city")),
+            "lat": location.get("latitude"),
+            "lon": location.get("longitude"),
+            "asn": f"AS{number}" if isinstance(number, int) and number > 0 else "",
+            "org": asn.get("autonomous_system_organization", ""),
+        }
+
+
+class NullProvider:
+    """``GEO_PROVIDER=none``: never resolve addresses; nothing leaves the host."""
+
+    name = "none"
+
+    def lookup(self, ip: str, timeout: float) -> dict[str, object]:
+        raise GeoLookupError("geolocation is disabled", outage=False)
+
+
+def create_provider(
+    name: str, *, city_db: Path | None = None, asn_db: Path | None = None
+) -> GeoProvider:
+    """Build the provider selected by ``GEO_PROVIDER``."""
+    if name == "maxmind":
+        if city_db is None:
+            raise ValueError("the maxmind provider needs a City database path")
+        return MaxMindProvider.open(city_db, asn_db)
+    if name == "none":
+        return NullProvider()
+    if name == "ipwhois":
+        return IpWhoIsProvider()
+    raise ValueError(f"unknown geolocation provider {name!r}; choose from {PROVIDERS}")
 
 
 class Geolocator:

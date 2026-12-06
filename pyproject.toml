@@ -33,6 +33,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.4"]
 serve = ["gunicorn>=27.0.1"]
+# Offline geolocation from MaxMind GeoLite2/GeoIP2 databases (GEO_PROVIDER=maxmind).
+geoip = ["maxminddb>=2.6"]
 
 [project.urls]
 Homepage = "https://github.com/Abolfazlrwm/live-attack-map"

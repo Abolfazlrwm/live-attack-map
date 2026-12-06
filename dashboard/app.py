@@ -24,8 +24,8 @@ from flask import Flask, Response, jsonify, render_template, request, url_for
 from flask_socketio import SocketIO, emit
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import __version__
-from .config import Settings, demo_mode_enabled
+from . import __version__, geo
+from .config import ConfigError, Settings, demo_mode_enabled
 from .demo import generate_history, make_attack
 from .geo import geolocate, is_public_ip
 from .privacy import PrivacyPolicy
@@ -57,6 +57,14 @@ SIMULATE_GLOBAL_BURST = 10
 PUBLIC_ENDPOINTS = frozenset({"healthz"})
 
 settings = Settings.from_env()
+try:
+    geo.configure(
+        geo.create_provider(
+            settings.geo_provider, city_db=settings.geoip_city_db, asn_db=settings.geoip_asn_db
+        )
+    )
+except (RuntimeError, ValueError, OSError) as _error:
+    raise ConfigError(f"GEO_PROVIDER={settings.geo_provider}: {_error}") from _error
 
 app = Flask(__name__)
 if not settings.secret_key:
@@ -387,6 +395,7 @@ def config():
         demo=_demo_mode(),
         credentials=_privacy.credentials,
         mask_ips=_privacy.mask_ips,
+        geo_provider=geo.get_geolocator().provider.name,
     )
 
 
