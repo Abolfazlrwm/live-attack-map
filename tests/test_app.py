@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import json
+from datetime import datetime, timedelta, timezone
 
 from dashboard import __version__
 from dashboard import app as app_module
 from dashboard.app import app, socketio
 from dashboard.geo import UNKNOWN
+from dashboard.tailer import LogTailer
 
 
 def _record(**overrides):
@@ -188,3 +190,65 @@ def test_simulate_is_disabled_without_demo_mode():
     with app_module._recent_lock:
         assert len(app_module._recent) == before
     client.disconnect()
+
+
+def _write_log(path, count, *, start=None):
+    start = start or datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+    with path.open("w", encoding="utf-8") as handle:
+        for index in range(count):
+            stamp = (start + timedelta(minutes=index)).isoformat()
+            record = _record(timestamp=stamp, username=f"user{index}", src_ip="10.0.0.1")
+            handle.write(json.dumps(record) + "\n")
+
+
+def test_history_replay_is_chronological(tmp_path, monkeypatch):
+    # Regression: the replay used to publish newest-first, so the buffer, the
+    # live feed and /api/attacks?limit=N all served the *oldest* records.
+    log_path = tmp_path / "attacks.jsonl"
+    _write_log(log_path, 3)
+    monkeypatch.setattr(app_module, "_tailer", LogTailer(log_path))
+
+    assert app_module.replay_history() == 3
+    with app_module._recent_lock:
+        assert [record["username"] for record in app_module._recent] == ["user0", "user1", "user2"]
+    newest = app.test_client().get("/api/attacks?limit=1").get_json()
+    assert [record["username"] for record in newest] == ["user2"]
+
+
+def test_history_replay_keeps_the_newest_records_when_the_log_is_larger(tmp_path, monkeypatch):
+    log_path = tmp_path / "attacks.jsonl"
+    _write_log(log_path, app_module.MAX_RECENT + 25)
+    monkeypatch.setattr(app_module, "_tailer", LogTailer(log_path))
+
+    assert app_module.replay_history() == app_module.MAX_RECENT
+    with app_module._recent_lock:
+        assert app_module._recent[0]["username"] == "user25"
+        assert app_module._recent[-1]["username"] == f"user{app_module.MAX_RECENT + 24}"
+
+
+def test_records_appended_during_startup_are_tailed_once(tmp_path, monkeypatch):
+    log_path = tmp_path / "attacks.jsonl"
+    _write_log(log_path, 2)
+    tailer = LogTailer(log_path)
+    monkeypatch.setattr(app_module, "_tailer", tailer)
+    app_module.replay_history()
+
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(_record(username="late")) + "\n")
+    assert [json.loads(line)["username"] for line in tailer.read_new_lines()] == ["late"]
+
+
+def test_load_recent_returns_the_newest_records_oldest_first(tmp_path, monkeypatch):
+    log_path = tmp_path / "attacks.jsonl"
+    _write_log(log_path, 10)
+    monkeypatch.setattr(app_module, "LOG_PATH", log_path)
+    assert [record["username"] for record in app_module.load_recent(3)] == [
+        "user7",
+        "user8",
+        "user9",
+    ]
+
+    # Lines that are not JSON objects are skipped rather than crashing start-up.
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write("not json\n[1, 2]\n")
+    assert [record["username"] for record in app_module.load_recent(3)] == ["user9"]

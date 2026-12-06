@@ -3,11 +3,86 @@
 The tailer deliberately reads bytes instead of text. Text-mode ``tell()`` is
 opaque on several platforms and an incomplete final line would otherwise be
 silently skipped when the poll offset advances past it.
+
+The file is opened per poll rather than held open, so an external rotator
+(or the honeypot's own rotation) can rename it even on Windows, where an open
+handle would block the rename.
 """
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+
+#: Bytes read per backwards step when loading the tail of a large log.
+TAIL_CHUNK_BYTES = 64 * 1024
+
+FileIdentity = tuple[int, int]
+
+
+def _decode(line: bytes) -> str:
+    return line.decode("utf-8", errors="replace")
+
+
+def _scan_backwards(handle, wanted: int, chunk_size: int) -> tuple[bytes, int]:
+    """Read whole chunks from the end until ``wanted + 1`` newlines are buffered.
+
+    Returns the buffered bytes and the file offset they start at. One extra
+    newline guarantees the first kept line is complete even when the scan
+    stops in the middle of a record; with ``wanted == 0`` the scan still finds
+    the last newline, so a resume offset never lands inside a partial record.
+    """
+    position = handle.seek(0, os.SEEK_END)
+    chunks: list[bytes] = []
+    newlines = 0
+    while position > 0 and newlines <= wanted:
+        step = min(chunk_size, position)
+        position -= step
+        handle.seek(position)
+        chunk = handle.read(step)
+        chunks.append(chunk)
+        newlines += chunk.count(b"\n")
+    return b"".join(reversed(chunks)), position
+
+
+def read_tail(
+    path: Path, max_lines: int, *, chunk_size: int = TAIL_CHUNK_BYTES
+) -> tuple[list[str], int, FileIdentity | None]:
+    """Return the last ``max_lines`` complete lines of ``path`` without scanning it all.
+
+    The file is read backwards in ``chunk_size`` blocks, so the cost depends
+    on how much history is requested rather than on the size of the log.
+
+    Returns ``(lines, resume_offset, identity)``:
+
+    * ``lines`` are oldest-first and exclude blank lines;
+    * ``resume_offset`` is the byte offset just past the last complete line, so a
+      partially written final record is left for the live tailer to finish;
+    * ``identity`` is the ``(st_dev, st_ino)`` of the file actually read, or
+      ``None`` when the file does not exist.
+    """
+    wanted = max(0, max_lines)
+    try:
+        with Path(path).open("rb") as handle:
+            stat = os.fstat(handle.fileno())
+            identity = (stat.st_dev, stat.st_ino)
+            data, position = _scan_backwards(handle, wanted, chunk_size)
+    except FileNotFoundError:
+        return [], 0, None
+
+    last_newline = data.rfind(b"\n")
+    if last_newline == -1:
+        # Empty, or not a single complete line yet: the tailer picks it up later.
+        return [], position, identity
+
+    resume_offset = position + last_newline + 1
+    if wanted == 0:
+        return [], resume_offset, identity
+    segments = data[:last_newline].split(b"\n")
+    if position > 0:
+        segments = segments[1:]  # may start mid-record
+    lines = [_decode(segment) for segment in segments if segment.strip()]
+    return lines[-wanted:], resume_offset, identity
 
 
 class LogTailer:
@@ -31,10 +106,10 @@ class LogTailer:
         self._skip_existing = bool(start_at_end and self.path.exists())
         self._offset = 0
         self._buffer = b""
-        self._identity: tuple[int, int] | None = None
+        self._identity: FileIdentity | None = None
         self._initialized = False
 
-    def _file_identity(self) -> tuple[int, int] | None:
+    def _file_identity(self) -> FileIdentity | None:
         try:
             stat = self.path.stat()
         except FileNotFoundError:
@@ -50,6 +125,25 @@ class LogTailer:
         self._identity = self._file_identity()
         self._initialized = True
 
+    def prime(self, max_lines: int) -> list[str]:
+        """Load up to ``max_lines`` of history and continue exactly where it ends.
+
+        History and live tailing share one byte offset, so a record appended
+        while the dashboard boots is delivered exactly once: either in the
+        returned history or by the next :meth:`read_new_lines` call, never
+        both and never neither. A missing file is left for
+        :meth:`read_new_lines`, which reads it from the start once it appears.
+        """
+        lines, offset, identity = read_tail(self.path, max_lines)
+        if identity is None:
+            self._skip_existing = False
+            return []
+        self._buffer = b""
+        self._offset = offset
+        self._identity = identity
+        self._initialized = True
+        return lines
+
     def read_new_lines(self) -> list[str]:
         """Return complete lines appended since the previous call.
 
@@ -62,6 +156,8 @@ class LogTailer:
             self._buffer = b""
             self._offset = 0
             self._initialized = False
+            # Whatever appears at this path from now on is new data.
+            self._skip_existing = False
             return []
 
         identity = self._file_identity()
@@ -86,4 +182,4 @@ class LogTailer:
 
         *complete, remainder = self._buffer.split(b"\n")
         self._buffer = remainder
-        return [line.decode("utf-8", errors="replace") for line in complete if line.strip()]
+        return [_decode(line) for line in complete if line.strip()]

@@ -11,6 +11,7 @@ import secrets
 import threading
 import time
 from collections import deque
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,7 +20,7 @@ from flask_socketio import SocketIO, emit
 
 from . import __version__
 from .geo import geolocate, is_public_ip
-from .tailer import LogTailer
+from .tailer import LogTailer, read_tail
 
 logger = logging.getLogger(__name__)
 
@@ -71,15 +72,8 @@ def parse_timestamp(value: object) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
-def load_recent(limit: int = 50) -> list[dict]:
-    """Load the last complete JSON records without holding the whole log in RAM."""
-    if not LOG_PATH.exists():
-        return []
-    lines: deque[str] = deque(maxlen=max(1, limit))
-    with LOG_PATH.open("r", encoding="utf-8", errors="ignore") as handle:
-        for line in handle:
-            if line.strip():
-                lines.append(line)
+def _parse_records(lines: Iterable[str]) -> list[dict]:
+    """Decode JSONL lines, skipping anything that is not a JSON object."""
     records: list[dict] = []
     for line in lines:
         try:
@@ -89,6 +83,29 @@ def load_recent(limit: int = 50) -> list[dict]:
         if isinstance(value, dict):
             records.append(value)
     return records
+
+
+def load_recent(limit: int = 50) -> list[dict]:
+    """Return the newest ``limit`` records, oldest first.
+
+    Only the tail of the log is read, so start-up time no longer grows with
+    the size of a long-running honeypot's log.
+    """
+    lines, _offset, _identity = read_tail(LOG_PATH, max(1, limit))
+    return _parse_records(lines)
+
+
+def replay_history() -> int:
+    """Publish the newest ``MAX_RECENT`` log records in chronological order.
+
+    The tailer is primed at the same byte offset the history ends at, so
+    records appended during start-up are neither lost nor duplicated.
+    Returns the number of records replayed.
+    """
+    records = _parse_records(_tailer.prime(MAX_RECENT))
+    for record in records:
+        queue_record(record)
+    return len(records)
 
 
 def enrich(record: dict) -> dict:
@@ -182,13 +199,15 @@ def start_background_services() -> None:
         if _services_started:
             return
         _services_started = True
-        for record in reversed(load_recent(MAX_RECENT)):
-            queue_record(record)
+        # Start draining geolocation before the replay fills the queue.
         socketio.start_background_task(_geo_worker)
+        replayed = replay_history()
         socketio.start_background_task(_tail_worker)
         if _demo_mode():
             socketio.start_background_task(_demo_worker)
-        logger.info("Dashboard background services started (log=%s)", LOG_PATH)
+        logger.info(
+            "Dashboard background services started (log=%s, replayed=%d)", LOG_PATH, replayed
+        )
 
 
 @app.before_request
