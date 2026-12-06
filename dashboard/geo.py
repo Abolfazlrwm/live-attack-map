@@ -82,7 +82,6 @@ class GeoProvider(Protocol):
 
     def lookup(self, ip: str, timeout: float) -> dict[str, object]:
         """Return location data or raise :class:`GeoLookupError`."""
-        ...
 
 
 def is_public_ip(value: str) -> bool:
@@ -155,7 +154,8 @@ class IpWhoIsProvider:
 
 
 class _Reader(Protocol):
-    def get(self, ip: str) -> object: ...
+    def get(self, ip: str) -> object:
+        """Return the database record for ``ip`` (``maxminddb.Reader.get``)."""
 
 
 def _english_name(node: object) -> str:

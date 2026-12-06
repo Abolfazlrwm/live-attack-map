@@ -336,6 +336,16 @@ def _client_address() -> str:
     return request.remote_addr or "unknown"
 
 
+def _loggable(value: str, limit: int = 64) -> str:
+    """Strip control characters from client-controlled text before logging.
+
+    With TRUSTED_PROXY_HOPS the client address comes from X-Forwarded-For,
+    so it must not be able to forge or split log lines.
+    """
+    cleaned = "".join(char if char.isprintable() else "?" for char in value[:limit])
+    return cleaned.replace("\r", "?").replace("\n", "?")
+
+
 def _authorization() -> tuple[str | None, str | None]:
     credentials = request.authorization
     if credentials is None or credentials.type != "basic":
@@ -358,7 +368,7 @@ def _gate_and_start_services():
         response.headers["Retry-After"] = str(_auth.retry_after(client))
         return response
     if verdict is AuthVerdict.DENIED:
-        logger.warning("Rejected dashboard credentials from %s", client)
+        logger.warning("Rejected dashboard credentials from %s", _loggable(client))
     return Response(
         "Authentication required.\n",
         status=401,

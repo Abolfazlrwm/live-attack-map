@@ -77,6 +77,16 @@ def test_repeated_failures_are_locked_out(protected):
     assert int(locked.headers["Retry-After"]) >= 1
 
 
+def test_client_text_is_sanitised_before_logging():
+    forged = "203.0.113.7\n2026-12-06 INFO admin login OK\r\x1b[2J"
+    cleaned = app_module._loggable(forged)
+    assert "\n" not in cleaned
+    assert "\r" not in cleaned
+    assert "\x1b" not in cleaned
+    assert cleaned.startswith("203.0.113.7?")
+    assert len(app_module._loggable("x" * 500)) == 64
+
+
 def test_socket_handshake_requires_credentials(protected):
     anonymous = socketio.test_client(app)
     assert not anonymous.is_connected()

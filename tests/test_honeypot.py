@@ -146,8 +146,9 @@ def test_ipv6_listener_when_available():
         listener = create_listener("::1", 0)
     except OSError:
         pytest.skip("IPv6 loopback unavailable")
-    with listener:
-        assert listener.family == socket.AF_INET6
+    else:
+        with listener:
+            assert listener.family == socket.AF_INET6
 
 
 @pytest.fixture(scope="module")
@@ -188,7 +189,7 @@ def _wait_for_lines(path: Path, count: int, timeout: float = 10.0) -> list[dict]
             if len(lines) >= count:
                 return [json.loads(line) for line in lines]
         time.sleep(0.05)
-    pytest.fail(f"expected {count} log lines in {path}")
+    raise AssertionError(f"expected {count} log lines in {path}")
 
 
 def test_real_ssh_client_attempts_are_recorded(honeypot):
