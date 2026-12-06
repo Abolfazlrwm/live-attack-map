@@ -96,10 +96,14 @@ def test_history_is_emitted_only_to_new_client():
 
 
 def test_frontend_has_no_untrusted_innerhtml_sink():
-    source = (Path(app_module.__file__).parent / "templates" / "index.html").read_text()
-    assert "innerHTML" not in source
-    assert "insertAdjacentHTML" not in source
-    assert "textContent" in source
+    # The client script moved out of the template into static/js; check both.
+    dashboard = Path(app_module.__file__).parent
+    template = (dashboard / "templates" / "index.html").read_text(encoding="utf-8")
+    script = (dashboard / "static" / "js" / "app.js").read_text(encoding="utf-8")
+    for source in (template, script):
+        assert "innerHTML" not in source
+        assert "insertAdjacentHTML" not in source
+    assert "textContent" in script
 
 
 def test_queue_record_skips_network_for_seeded_coordinates(monkeypatch):

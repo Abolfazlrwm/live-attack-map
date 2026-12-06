@@ -13,6 +13,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from .security import parse_frame_ancestors
+
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
@@ -144,10 +146,16 @@ class Settings:
     seed_spread_minutes: int = 30
     #: Mean seconds between synthetic demo events; values below 0.5 are clamped.
     seed_drip_seconds: float = 5.0
+    #: CSP frame-ancestors sources allowed to embed the dashboard (None = any).
+    frame_ancestors: str | None = None
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
         env = Env(os.environ if environ is None else environ)
+        try:
+            frame_ancestors = parse_frame_ancestors(env.raw("FRAME_ANCESTORS"))
+        except ValueError as error:
+            raise ConfigError(f"FRAME_ANCESTORS: {error}") from None
         return cls(
             host=env.text("HOST", cls.host),
             port=env.integer("PORT", cls.port, minimum=1, maximum=65535),
@@ -168,6 +176,7 @@ class Settings:
             seed_drip_seconds=env.number(
                 "SEED_DRIP_SECONDS", cls.seed_drip_seconds, minimum=0.5, clamp=True
             ),
+            frame_ancestors=frame_ancestors,
         )
 
 

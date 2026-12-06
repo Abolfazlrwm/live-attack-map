@@ -76,6 +76,9 @@ ignore = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# Browser tests need Playwright and a browser; run them with `pytest -m e2e`.
+addopts = "-m 'not e2e'"
+markers = ["e2e: browser end-to-end tests (Playwright)"]
 
 [tool.setuptools.packages.find]
 include = ["dashboard*", "honeypot*"]

@@ -7,6 +7,8 @@ variable before any socket is opened.
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import json
 import logging
 import queue
@@ -16,8 +18,9 @@ import threading
 import time
 from collections import deque
 from collections.abc import Iterable
+from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, url_for
 from flask_socketio import SocketIO, emit
 
 from . import __version__
@@ -25,6 +28,7 @@ from .config import Settings, demo_mode_enabled
 from .demo import generate_history, make_attack
 from .geo import geolocate, is_public_ip
 from .records import has_coordinates, normalize_record, parse_timestamp
+from .security import content_security_policy, security_headers
 from .stats import TIMELINE_MAX_MINUTES, AttackStats
 from .tailer import LogTailer, read_tail
 
@@ -67,6 +71,22 @@ _services_started = False
 _tailer = LogTailer(LOG_PATH)
 _started_at = time.time()
 _stats = AttackStats()
+_security_headers = security_headers(
+    content_security_policy(frame_ancestors=settings.frame_ancestors)
+)
+
+
+@functools.cache
+def _asset_digest(filename: str) -> str:
+    return hashlib.sha256((Path(app.static_folder) / filename).read_bytes()).hexdigest()[:12]
+
+
+def asset_url(filename: str) -> str:
+    """URL of a static asset with a content hash, safe to cache for a year."""
+    return url_for("static", filename=filename, v=_asset_digest(filename))
+
+
+app.jinja_env.globals["asset"] = asset_url
 
 
 def _parse_records(lines: Iterable[str]) -> list[dict]:
@@ -267,9 +287,22 @@ def _ensure_services() -> None:
     start_background_services()
 
 
+@app.after_request
+def _harden_response(response):
+    for name, value in _security_headers.items():
+        response.headers.setdefault(name, value)
+    if request.endpoint == "static" and request.args.get("v"):
+        # Content-hashed URL: a changed file gets a new URL, so cache forever.
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
+
+
 @app.get("/")
 def index():
-    return render_template("index.html")
+    response = app.make_response(render_template("index.html"))
+    # Always revalidate the page so a deploy's new asset hashes are picked up.
+    response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @app.get("/healthz")
