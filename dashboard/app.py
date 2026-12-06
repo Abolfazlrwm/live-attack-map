@@ -20,15 +20,23 @@ from collections import deque
 from collections.abc import Iterable
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request, url_for
+from flask import Flask, Response, jsonify, render_template, request, url_for
 from flask_socketio import SocketIO, emit
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import __version__
 from .config import Settings, demo_mode_enabled
 from .demo import generate_history, make_attack
 from .geo import geolocate, is_public_ip
+from .privacy import PrivacyPolicy
 from .records import has_coordinates, normalize_record, parse_timestamp
-from .security import content_security_policy, security_headers
+from .security import (
+    AuthVerdict,
+    BasicAuthGate,
+    TokenBucket,
+    content_security_policy,
+    security_headers,
+)
 from .stats import TIMELINE_MAX_MINUTES, AttackStats
 from .tailer import LogTailer, read_tail
 
@@ -40,6 +48,13 @@ __all__ = ["app", "main", "parse_timestamp", "socketio"]
 STATS_PUSH_SECONDS = 2.0
 #: A quiet dashboard still refreshes this often so the timeline keeps moving.
 STATS_IDLE_PUSH_SECONDS = 15.0
+#: Simulated demo launches allowed per Socket.IO client (seconds between clicks).
+SIMULATE_CLIENT_INTERVAL = 1.2
+#: Global cap on simulated launches across all clients (sustained rate, burst).
+SIMULATE_GLOBAL_RATE = 3.0
+SIMULATE_GLOBAL_BURST = 10
+#: Endpoints reachable without dashboard credentials (container health checks).
+PUBLIC_ENDPOINTS = frozenset({"healthz"})
 
 settings = Settings.from_env()
 
@@ -54,6 +69,10 @@ socketio = SocketIO(
     cors_allowed_origins=list(settings.cors_allowed_origins) or None,
     async_mode="threading",
 )
+if settings.trusted_proxy_hops:
+    # Wraps the Socket.IO middleware too, so handshakes see the real client IP.
+    hops = settings.trusted_proxy_hops
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops)
 
 LOG_PATH = settings.log_path
 MAX_RECENT = settings.max_recent
@@ -71,6 +90,10 @@ _services_started = False
 _tailer = LogTailer(LOG_PATH)
 _started_at = time.time()
 _stats = AttackStats()
+_privacy = PrivacyPolicy(settings.credential_display, settings.mask_source_ips)
+_auth = BasicAuthGate(settings.dashboard_username, settings.dashboard_password)
+_simulate_bucket = TokenBucket(SIMULATE_GLOBAL_RATE, SIMULATE_GLOBAL_BURST)
+_EVENT_ID_KEY = secrets.token_bytes(16)
 _security_headers = security_headers(
     content_security_policy(frame_ancestors=settings.frame_ancestors)
 )
@@ -126,23 +149,32 @@ def replay_history() -> int:
 
 
 def enrich(record: dict) -> dict:
-    """Attach presentation-only fields; never mutate the source record in place."""
+    """Attach presentation-only fields; never mutate the source record in place.
+
+    ``id`` identifies the event for client-side de-duplication. It is a keyed
+    hash with a per-process random key: an unkeyed hash of the raw record
+    would let anyone brute-force a hidden password or a masked address offline.
+    """
     enriched = dict(record)
     enriched["target"] = dict(TARGET)
+    material = json.dumps(record, sort_keys=True, default=str).encode("utf-8", "surrogatepass")
+    enriched["id"] = hashlib.blake2s(material, key=_EVENT_ID_KEY, digest_size=8).hexdigest()
     return enriched
 
 
 def _publish(record: dict) -> None:
+    """Count the raw event, then buffer and broadcast its public (redacted) view."""
     enriched = enrich(record)
     _stats.add(enriched)
+    public = _privacy.apply(enriched)
     with _recent_lock:
-        _recent.append(enriched)
-    socketio.emit("attack", enriched)
+        _recent.append(public)
+    socketio.emit("attack", public)
 
 
 def stats_snapshot() -> dict:
     """The aggregate panel data sent to browsers and served by ``/api/stats``."""
-    return _stats.snapshot()
+    return _stats.snapshot(password_label=_privacy.password_label())
 
 
 def queue_record(record: dict) -> None:
@@ -282,9 +314,39 @@ def start_background_services() -> None:
         )
 
 
+def _client_address() -> str:
+    return request.remote_addr or "unknown"
+
+
+def _authorization() -> tuple[str | None, str | None]:
+    credentials = request.authorization
+    if credentials is None or credentials.type != "basic":
+        return None, None
+    return credentials.username, credentials.password
+
+
 @app.before_request
-def _ensure_services() -> None:
+def _gate_and_start_services():
     start_background_services()
+    if not _auth.enabled or request.endpoint in PUBLIC_ENDPOINTS:
+        return None
+    client = _client_address()
+    verdict = _auth.check(*_authorization(), client)
+    if verdict is AuthVerdict.ALLOWED:
+        return None
+    if verdict is AuthVerdict.LOCKED:
+        response = jsonify(error="too many failed sign-in attempts; try again later")
+        response.status_code = 429
+        response.headers["Retry-After"] = str(_auth.retry_after(client))
+        return response
+    if verdict is AuthVerdict.DENIED:
+        logger.warning("Rejected dashboard credentials from %s", client)
+    return Response(
+        "Authentication required.\n",
+        status=401,
+        headers={"WWW-Authenticate": _auth.challenge},
+        mimetype="text/plain",
+    )
 
 
 @app.after_request
@@ -322,6 +384,9 @@ def config():
         max_recent=MAX_RECENT,
         version=__version__,
         interactive=_demo_mode(),
+        demo=_demo_mode(),
+        credentials=_privacy.credentials,
+        mask_ips=_privacy.mask_ips,
     )
 
 
@@ -361,6 +426,11 @@ def stats():
 
 @socketio.on("connect")
 def on_connect():
+    if _auth.enabled and _auth.check(*_authorization(), _client_address()) is not (
+        AuthVerdict.ALLOWED
+    ):
+        # Flask-SocketIO turns this into a rejected handshake for the client.
+        raise ConnectionRefusedError("authentication required")
     start_background_services()
     sid = request.sid
     with _recent_lock:
@@ -379,8 +449,10 @@ _last_simulate: dict[str, float] = {}
 def on_simulate(data) -> None:
     """Demo-only: turn a map click into a synthetic attack from that spot.
 
-    Every field except the coordinates is generated server-side, and each
-    client is rate-limited, so nobody can flood the feed with crafted rows.
+    Every field except the coordinates is generated server-side. Each client
+    may launch once per ``SIMULATE_CLIENT_INTERVAL`` seconds, and a global
+    token bucket caps the total, so opening many sockets cannot flood the
+    feed either.
     """
     if not _demo_mode() or not isinstance(data, dict):
         return
@@ -393,13 +465,15 @@ def on_simulate(data) -> None:
         return
     now = time.time()
     with _sim_lock:
-        if now - _last_simulate.get(request.sid, 0.0) < 1.2:
+        if now - _last_simulate.get(request.sid, 0.0) < SIMULATE_CLIENT_INTERVAL:
             return
         _last_simulate[request.sid] = now
         if len(_last_simulate) > 512:
             stale = [sid for sid, stamp in _last_simulate.items() if now - stamp > 60.0]
             for sid in stale:
                 _last_simulate.pop(sid, None)
+    if not _simulate_bucket.consume():
+        return
     queue_record(_next_demo_record(origin={"lat": lat, "lon": lon}))
 
 

@@ -13,11 +13,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from .privacy import CREDENTIAL_MODES
 from .security import parse_frame_ancestors
 
 TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
+MIN_PASSWORD_LENGTH = 8
 
 
 class ConfigError(ValueError):
@@ -148,6 +150,15 @@ class Settings:
     seed_drip_seconds: float = 5.0
     #: CSP frame-ancestors sources allowed to embed the dashboard (None = any).
     frame_ancestors: str | None = None
+    #: Optional HTTP Basic credentials protecting the dashboard, API and stream.
+    dashboard_username: str | None = None
+    dashboard_password: str | None = None
+    #: Reverse proxies in front of the app whose X-Forwarded-* headers are trusted.
+    trusted_proxy_hops: int = 0
+    #: How captured passwords are shown: full, masked or hidden.
+    credential_display: str = "full"
+    #: Reduce source addresses to their /24 (IPv4) or /48 (IPv6) network.
+    mask_source_ips: bool = False
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -156,6 +167,14 @@ class Settings:
             frame_ancestors = parse_frame_ancestors(env.raw("FRAME_ANCESTORS"))
         except ValueError as error:
             raise ConfigError(f"FRAME_ANCESTORS: {error}") from None
+        username = env.raw("DASHBOARD_USERNAME")
+        password = env.raw("DASHBOARD_PASSWORD")
+        if bool(username) != bool(password):
+            raise ConfigError("DASHBOARD_USERNAME and DASHBOARD_PASSWORD must be set together")
+        if password and len(password) < MIN_PASSWORD_LENGTH:
+            raise ConfigError(
+                f"DASHBOARD_PASSWORD must be at least {MIN_PASSWORD_LENGTH} characters"
+            )
         return cls(
             host=env.text("HOST", cls.host),
             port=env.integer("PORT", cls.port, minimum=1, maximum=65535),
@@ -177,7 +196,23 @@ class Settings:
                 "SEED_DRIP_SECONDS", cls.seed_drip_seconds, minimum=0.5, clamp=True
             ),
             frame_ancestors=frame_ancestors,
+            dashboard_username=username,
+            dashboard_password=password,
+            trusted_proxy_hops=env.integer("TRUSTED_PROXY_HOPS", 0, minimum=0, maximum=5),
+            credential_display=env.choice(
+                "CREDENTIAL_DISPLAY", cls.credential_display, CREDENTIAL_MODES
+            ),
+            mask_source_ips=env.flag("MASK_SOURCE_IPS", default=False),
         )
+
+    def __repr__(self) -> str:
+        # Never let the password or secret key end up in a log line or traceback.
+        hidden = {"dashboard_password", "secret_key"}
+        fields = ", ".join(
+            f"{name}={'<redacted>' if name in hidden and value else value!r}"
+            for name, value in self.__dict__.items()
+        )
+        return f"Settings({fields})"
 
 
 def demo_mode_enabled(environ: Mapping[str, str] | None = None) -> bool:
