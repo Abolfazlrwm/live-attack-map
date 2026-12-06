@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -310,7 +311,7 @@ def test_background_services_seed_demo_data_without_main(tmp_path, monkeypatch):
     started = []
     monkeypatch.setenv("SEED_DEMO", "1")
     monkeypatch.setitem(app_module.app.config, "TESTING", False)
-    monkeypatch.setattr(app_module, "_services_started", False)
+    monkeypatch.setattr(app_module, "_services_started", threading.Event())
     monkeypatch.setattr(app_module, "_tailer", LogTailer(tmp_path / "missing.jsonl"))
     monkeypatch.setattr(
         app_module.socketio, "start_background_task", lambda target: started.append(target)
