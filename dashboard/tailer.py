@@ -7,6 +7,12 @@ silently skipped when the poll offset advances past it.
 The file is opened per poll rather than held open, so an external rotator
 (or the honeypot's own rotation) can rename it even on Windows, where an open
 handle would block the rename.
+
+Because the file is not held open, records appended between the last poll and
+a rename would be stranded in the rotated file. Before following the new file
+the tailer therefore finishes the old one, which it finds as ``<name>.1`` (the
+honeypot's own scheme and logrotate's default) and recognises by its device
+and inode, never by name alone.
 """
 
 from __future__ import annotations
@@ -16,6 +22,8 @@ from pathlib import Path
 
 #: Bytes read per backwards step when loading the tail of a large log.
 TAIL_CHUNK_BYTES = 64 * 1024
+#: Suffix a rotation gives the file that was being followed.
+ROTATED_SUFFIX = ".1"
 
 FileIdentity = tuple[int, int]
 
@@ -125,6 +133,28 @@ class LogTailer:
         self._identity = self._file_identity()
         self._initialized = True
 
+    def _finish_rotated_file(self) -> list[str]:
+        """Lines still unread in the file that a rotation just renamed away.
+
+        Only a file whose ``(st_dev, st_ino)`` matches the one being followed
+        is read, so an unrelated ``.1`` file is never replayed. The rotated
+        file receives no further writes, so a final line without a newline is
+        complete as it stands.
+        """
+        pending = self._buffer
+        self._buffer = b""
+        if self._identity is not None:
+            candidate = self.path.with_name(self.path.name + ROTATED_SUFFIX)
+            try:
+                with candidate.open("rb") as handle:
+                    stat = os.fstat(handle.fileno())
+                    if (stat.st_dev, stat.st_ino) == self._identity:
+                        handle.seek(self._offset)
+                        pending += handle.read()
+            except OSError:
+                pass  # not rotated by rename (deleted, copytruncate): nothing to recover
+        return [_decode(line) for line in pending.split(b"\n") if line.strip()]
+
     def prime(self, max_lines: int) -> list[str]:
         """Load up to ``max_lines`` of history and continue exactly where it ends.
 
@@ -149,29 +179,34 @@ class LogTailer:
 
         A trailing line without a newline is kept in an internal buffer until
         it is completed. Rotation (rename/replace) and truncation reset the
-        stream so the new file is read from its beginning.
+        stream so the new file is read from its beginning; after a rename the
+        unread end of the rotated file is returned first.
         """
         if not self.path.exists():
+            carried = self._finish_rotated_file() if self._initialized else []
             self._identity = None
             self._buffer = b""
             self._offset = 0
             self._initialized = False
             # Whatever appears at this path from now on is new data.
             self._skip_existing = False
-            return []
+            return carried
 
         identity = self._file_identity()
         size = self.path.stat().st_size
 
+        carried: list[str] = []
         if not self._initialized:
             self._reset(at_end=self._skip_existing)
             identity = self._identity
             size = self.path.stat().st_size
         if identity != self._identity or size < self._offset:
+            if identity != self._identity:
+                carried = self._finish_rotated_file()
             self._reset(at_end=False)
             size = self.path.stat().st_size
             if size == 0:
-                return []
+                return carried
 
         with self.path.open("rb") as handle:
             handle.seek(self._offset)
@@ -182,4 +217,4 @@ class LogTailer:
 
         *complete, remainder = self._buffer.split(b"\n")
         self._buffer = remainder
-        return [_decode(line) for line in complete if line.strip()]
+        return carried + [_decode(line) for line in complete if line.strip()]
