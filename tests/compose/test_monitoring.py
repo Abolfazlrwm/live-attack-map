@@ -118,7 +118,9 @@ class ComposeTests(unittest.TestCase):
         logs = self.work / "logs"
         logs.mkdir()
         log = logs / "attacks.jsonl"
-        log.touch()
+        # Deliberately no log file yet: on a fresh install it only appears after the
+        # collector has started. A static Alloy target missing at start-up is skipped
+        # for good, so this reproduces that failure if file discovery regresses.
         self.addCleanup(self.compose, "down", "--volumes", "--timeout", "5")
         self.compose(
             "up",

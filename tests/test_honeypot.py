@@ -139,6 +139,18 @@ def test_rotation_requires_a_backup():
         AttackLog(Path("x.jsonl"), max_bytes=10, backups=0)
 
 
+def test_log_exists_from_start_up_without_losing_content(tmp_path):
+    # Collectors (Alloy) and the dashboard tailer must see the file before the
+    # first attack; re-creating it must never truncate collected records.
+    path = tmp_path / "nested" / "attacks.jsonl"
+    log = AttackLog(path)
+    log.ensure_exists()
+    assert path.read_bytes() == b""
+    log.write({"n": 1})
+    log.ensure_exists()
+    assert [json.loads(line)["n"] for line in path.read_text().splitlines()] == [1]
+
+
 def test_ipv6_listener_when_available():
     if not socket.has_ipv6:
         pytest.skip("no IPv6 support")

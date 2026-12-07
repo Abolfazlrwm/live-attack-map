@@ -104,6 +104,18 @@ class AttackLog:
     def _backup(self, index: int) -> Path:
         return self.path.with_name(f"{self.path.name}.{index}")
 
+    def ensure_exists(self) -> None:
+        """Create the (empty) log at start-up without touching existing content.
+
+        Collectors such as Alloy, and the dashboard's tailer, then see the file
+        from the first moment instead of only after the first attack, so the
+        very first record is followed like every later one.
+        """
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("ab"):
+                pass
+
     def _rotate(self) -> None:
         try:
             oldest = self._backup(self.backups)
@@ -373,6 +385,7 @@ def main(argv: list[str] | None = None) -> None:
     attack_log = AttackLog(
         args.log, max_bytes=int(args.max_log_mb * 1024 * 1024), backups=args.log_backups
     )
+    attack_log.ensure_exists()
     limiter = ConnectionLimiter(args.max_connections, per_ip=args.max_per_ip)
     stop = threading.Event()
     # Docker and systemd stop services with SIGTERM: exit cleanly, like Ctrl+C.

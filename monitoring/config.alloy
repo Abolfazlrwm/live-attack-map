@@ -1,9 +1,16 @@
 // Only this file is tailed. No Docker socket, service discovery or general container logs.
-loki.source.file "attempts" {
-  targets = [{
+// local.file_match re-checks the path every few seconds: a static target that is missing
+// when Alloy starts (fresh install, mid-rotation) is skipped once and never retried.
+local.file_match "attempts" {
+  path_targets = [{
     __path__ = "/var/log/honeypot/attacks.jsonl",
     job      = "honeypot",
   }]
+  sync_period = "5s"
+}
+
+loki.source.file "attempts" {
+  targets       = local.file_match.attempts.targets
   tail_from_end = true
   forward_to    = [loki.process.safe_events.receiver]
 }
