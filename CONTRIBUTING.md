@@ -10,6 +10,7 @@ git clone https://github.com/Abolfazlrwm/live-attack-map.git && cd live-attack-m
 python -m venv .venv && source .venv/bin/activate     # Windows: .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt -c requirements-lock.txt
 pip install -e ".[dev]"
+pip install pre-commit && pre-commit install   # ruff and hygiene checks on every commit
 ```
 
 Node.js 22+ runs the client unit tests; Playwright runs the browser tests
@@ -24,8 +25,9 @@ make test-js     # node --test tests/js/*.test.mjs
 make test-e2e    # Playwright: strict-CSP run, auth, offline mode, export
 ```
 
-CI runs the same checks on Python 3.10–3.14, plus pip-audit, a wheel install check, a
-Docker smoke test and CodeQL.
+CI runs the same checks on Python 3.10–3.15, plus actionlint, pip-audit, a wheel install
+check, Docker smoke tests of both services, a Compose monitoring integration test and
+CodeQL.
 
 ## Guidelines
 
@@ -42,7 +44,10 @@ Docker smoke test and CodeQL.
 - **Configuration** goes through `dashboard/config.py` with validation and a clear error
   message, and is documented in the README table.
 - **Safety boundary.** The honeypot must never open a shell, forward a channel, run a
-  command or make outbound requests on an attacker's behalf.
+  command or make outbound requests on an attacker's behalf, and must never accept a
+  password or key.
+- **Workflows.** Pin new actions to a full commit SHA with the version in a comment, give
+  each job only the permissions it needs, and keep `actionlint` clean.
 - **Dependencies.** Add them to `requirements.txt` (range) and regenerate
   `requirements-lock.txt` (see its header). Explain why the dependency is needed.
 
@@ -59,5 +64,9 @@ Docker smoke test and CodeQL.
 1. Move the **Unreleased** entries into a new `## [X.Y.Z] - YYYY-MM-DD` section.
 2. Bump `__version__` in `dashboard/__init__.py`.
 3. Tag `vX.Y.Z` on `main` and push the tag. The release workflow checks that the tag
-   matches the version, runs the tests, builds and smoke-tests the wheel and publishes the
-   GitHub release with the changelog section as notes.
+   matches the version, runs the tests, builds and smoke-tests the wheel, attests its
+   provenance, publishes the GitHub release with the changelog section as notes, and
+   pushes the multi-arch image to GHCR.
+4. Optional PyPI publishing: add a trusted publisher on PyPI for this repository
+   (workflow `release.yml`, environment `pypi`) and set the repository variable
+   `PYPI_PUBLISH=true`. No token is stored.

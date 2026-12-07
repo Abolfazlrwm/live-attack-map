@@ -41,10 +41,20 @@ sudo iptables -t nat -A PREROUTING -p tcp --dport 22 -j REDIRECT --to-port 2222
 
 ### Log retention
 
-The honeypot appends forever by default. To bound disk use, add rotation to its
-command, for example `--max-log-mb 100 --log-backups 5` (about 600 MB at most; the
-oldest file is deleted when a sixth would be created). The dashboard follows rotations.
-External `logrotate` with `create` (not `copytruncate`) works as well.
+Compose runs the honeypot with `--max-log-mb 100 --log-backups 5` (about 600 MB at most;
+the oldest file is deleted when a sixth would be created). Outside Compose the honeypot
+appends forever unless you pass these options. The dashboard follows rotations and
+finishes the rotated file first, so records written at the moment of rotation are not
+lost. External `logrotate` with `create` (not `copytruncate`, which can lose lines) works
+as well.
+
+### Health and logging
+
+The Compose honeypot is healthy while port 2222 answers with an SSH banner (`docker
+compose ps`). The probe disconnects before authenticating, so it is never recorded.
+Port scanners and banner grabbers abort most handshakes; those sessions are logged only
+at `--log-level DEBUG`, one line each, so `docker compose logs honeypot` shows real
+problems instead of paramiko tracebacks.
 
 ## Reverse proxy
 
@@ -157,6 +167,21 @@ Useful alerts: `live_attack_map_geo_provider_suspended == 1` (geolocation down),
   key, attack logs or `.env`.
 
 Both are demo-only: neither platform can expose the honeypot's raw TCP port.
+
+## Upgrading from 2.2.x
+
+- New record fields: `auth_method` on every attempt, `hassh` when the handshake got far
+  enough, and `key_type`/`key_fingerprint` on public-key attempts (which have no
+  `password`). Consumers of the JSONL log should ignore unknown fields; the dashboard
+  reads old and new records alike.
+- The honeypot now offers public-key authentication as well as passwords, as OpenSSH does.
+  Bots that try keys first are now recorded; every key is still rejected.
+- CSV exports gain four trailing columns (`auth_method, hassh, key_type,
+  key_fingerprint`); existing column positions are unchanged.
+- Compose rotates the attack log at 100 MB (five backups). Remove `--max-log-mb` from the
+  honeypot command if you need to keep everything, and plan disk space accordingly.
+- Prefer the published image (`ghcr.io/abolfazlrwm/live-attack-map:2.3.0`) over local
+  builds on servers; verify it with `gh attestation verify` (see SECURITY.md).
 
 ## Upgrading from 2.1.x
 
