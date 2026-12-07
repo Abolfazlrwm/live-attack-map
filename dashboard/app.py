@@ -33,7 +33,13 @@ from .geo import geolocate, is_public_ip
 from .metrics import CONTENT_TYPE as METRICS_CONTENT_TYPE
 from .metrics import Metric, render
 from .privacy import PrivacyPolicy
-from .records import has_coordinates, normalize_record, parse_timestamp
+from .records import (
+    RESERVED_COUNTRY,
+    UNKNOWN_COUNTRY,
+    has_coordinates,
+    normalize_record,
+    parse_timestamp,
+)
 from .security import (
     TILE_ORIGINS,
     AuthVerdict,
@@ -206,13 +212,13 @@ def queue_record(record: dict) -> None:
     located = has_coordinates(record)
     if located or not is_public_ip(record.get("src_ip", "")):
         if not located and not record.get("country"):
-            record = {**record, "country": "Private / reserved"}
+            record = {**record, "country": RESERVED_COUNTRY}
         _publish(record)
         return
     try:
         _geo_queue.put_nowait(record)
     except queue.Full:
-        _publish({**record, "country": "Unknown"})
+        _publish({**record, "country": UNKNOWN_COUNTRY})
 
 
 def _geo_worker() -> None:
@@ -223,7 +229,7 @@ def _geo_worker() -> None:
             _publish({**record, **result})
         except Exception:  # a resolver failure must never kill the stream
             logger.exception("Geolocation worker failed")
-            _publish({**record, "country": "Unknown"})
+            _publish({**record, "country": UNKNOWN_COUNTRY})
         finally:
             _geo_queue.task_done()
 

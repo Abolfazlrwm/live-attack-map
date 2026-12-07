@@ -10,7 +10,9 @@ history plus live traffic), in bounded memory:
   minute;
 * top-N counters with a hard cap on distinct keys, so a flood of unique,
   attacker-chosen usernames or passwords cannot grow memory without bound;
-* an exact unique-source count up to ``max_unique_sources`` addresses.
+* an exact unique-source count up to ``max_unique_sources`` addresses;
+* a count of distinct real countries: placeholder labels such as "Unknown" or
+  "Private / reserved" appear in the top list but are not countries.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-from .records import parse_timestamp
+from .records import UNKNOWN_COUNTRY, is_real_country, parse_timestamp
 
 TIMELINE_MAX_MINUTES = 1440
 RATE_WINDOW_SECONDS = 60
@@ -90,6 +92,7 @@ class AttackStats:
             self._sources: set[str] = set()
             self._sources_capped = False
             self._countries = TopCounter(1000)
+            self._real_countries: set[str] = set()
             self._usernames = TopCounter(self.max_keys)
             self._passwords = TopCounter(self.max_keys)
             self._clients = TopCounter(1000)
@@ -130,7 +133,10 @@ class AttackStats:
                 else:
                     self._sources_capped = True
 
-            self._countries.add(record.get("country") or "Unknown")
+            country = record.get("country") or UNKNOWN_COUNTRY
+            self._countries.add(country)
+            if is_real_country(country) and len(self._real_countries) < 1000:
+                self._real_countries.add(country)
             self._usernames.add(record.get("username") or "")
             if "password" in record:
                 self._passwords.add(record.get("password") or "")
@@ -191,7 +197,7 @@ class AttackStats:
                 "demo_total": self.demo_total,
                 "unique_sources": len(self._sources),
                 "unique_sources_capped": self._sources_capped,
-                "countries": len(self._countries),
+                "countries": len(self._real_countries),
                 "last_60s": self._last_window(now),
                 "top": top,
                 "timeline": timeline,

@@ -19,6 +19,8 @@ import random
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .records import SIMULATED_COUNTRY
+
 CITIES = [
     {"country": "Russia", "country_code": "RU", "city": "Moscow", "lat": 55.7558, "lon": 37.6173},
     {"country": "China", "country_code": "CN", "city": "Shenzhen", "lat": 22.5431, "lon": 114.0579},
@@ -135,7 +137,7 @@ def make_attack(rng: random.Random | None = None, origin: dict | None = None) ->
     if origin is not None:
         record.update(
             {
-                "country": "Simulated",
+                "country": SIMULATED_COUNTRY,
                 "country_code": "SIM",
                 "city": "-",
                 "lat": float(origin["lat"]),

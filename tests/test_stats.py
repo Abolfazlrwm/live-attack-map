@@ -117,3 +117,21 @@ def test_timeline_rejects_out_of_range_windows():
         stats.timeline(0)
     with pytest.raises(ValueError, match="minutes"):
         stats.timeline(TIMELINE_MAX_MINUTES + 1)
+
+
+def test_country_total_counts_real_countries_only():
+    # Regression: "Unknown", "Private / reserved" and the demo's "Simulated"
+    # label were counted as countries (3 placeholder events showed "3 countries").
+    stats = AttackStats(clock=Clock())
+    for country in ("Private / reserved", "Unknown", "Simulated", "", None):
+        stats.add(_at(1, country=country))
+    assert stats.snapshot()["countries"] == 0
+
+    stats.add(_at(1, country="Chile"))
+    stats.add(_at(1, country="Chile"))
+    stats.add(_at(1, country="Peru"))
+    snapshot = stats.snapshot()
+    assert snapshot["countries"] == 2
+    # The top list still shows where unlocated events come from.
+    keys = {row["key"] for row in snapshot["top"]["countries"]}
+    assert {"Unknown", "Private / reserved", "Chile", "Peru"} <= keys

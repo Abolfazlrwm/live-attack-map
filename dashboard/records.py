@@ -28,6 +28,12 @@ TEXT_LIMITS = {
     "org": 256,
 }
 BOOLEAN_FIELDS = ("success", "demo")
+#: ``country`` values that label an event without naming a real country:
+#: no geodata, a private/reserved address, or a click in the interactive demo.
+UNKNOWN_COUNTRY = "Unknown"
+RESERVED_COUNTRY = "Private / reserved"
+SIMULATED_COUNTRY = "Simulated"
+PLACEHOLDER_COUNTRIES = frozenset({UNKNOWN_COUNTRY, RESERVED_COUNTRY, SIMULATED_COUNTRY})
 #: Extra scalar fields from other sensors are kept, within these bounds.
 MAX_EXTRA_FIELDS = 16
 MAX_EXTRA_TEXT = 256
@@ -146,3 +152,8 @@ def normalize_record(raw: dict) -> dict:
 
 def has_coordinates(record: dict) -> bool:
     return record.get("lat") is not None and record.get("lon") is not None
+
+
+def is_real_country(country: object) -> bool:
+    """True for a country name, False for empty values and placeholder labels."""
+    return isinstance(country, str) and bool(country) and country not in PLACEHOLDER_COUNTRIES
