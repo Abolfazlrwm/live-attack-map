@@ -496,12 +496,48 @@
   }
 
   const holdButton = $('hold');
+  // While on HOLD the stream keeps arriving: the newest FEED_LIMIT events are
+  // parked here (a reconnect's history replaces them) and shown on RESUME.
+  const held = { records: [], history: null, missed: 0 };
+
   function setHold(next) {
     hold = next;
     holdButton.classList.toggle('active', hold);
     holdButton.setAttribute('aria-pressed', String(hold));
     holdButton.textContent = hold ? 'RESUME' : 'HOLD';
+    if (!hold) releaseHeld();
   }
+
+  function holdRecord(record) {
+    held.records.push(record);
+    if (held.records.length > FEED_LIMIT) held.records.shift();
+    held.missed += 1;
+  }
+
+  function holdHistory(records) {
+    held.history = records;
+    held.records = [];
+    held.missed = records.length;
+  }
+
+  function releaseHeld() {
+    const { history, records, missed } = held;
+    held.history = null;
+    held.records = [];
+    held.missed = 0;
+    if (history) {
+      feed.replaceChildren();
+      if (history.length) prependRows(history);
+      else showFeedPlaceholder();
+      resetHotspots(history);
+    }
+    if (records.length) {
+      prependRows(records);
+      records.forEach(addHotspot);
+    }
+    if (missed && !history) toast(`Resumed · ${LAM.formatCount(missed)} new event${missed === 1 ? '' : 's'}`);
+  }
+
   holdButton.addEventListener('click', () => setHold(!hold));
   document.addEventListener('keydown', (event) => {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -599,7 +635,10 @@
       if (!Array.isArray(records)) return;
       seen.clear();
       records.forEach((record) => seen.add(LAM.eventKey(record)));
-      if (hold) return;
+      if (hold) {
+        holdHistory(records);
+        return;
+      }
       if (records.length) {
         feed.replaceChildren();
         prependRows(records);
@@ -616,7 +655,10 @@
       const key = LAM.eventKey(record);
       if (seen.has(key)) return;
       seen.add(key);
-      if (hold) return;
+      if (hold) {
+        holdRecord(record);
+        return;
+      }
       animateAttack(record);
       addHotspot(record);
       prependRows([record]);

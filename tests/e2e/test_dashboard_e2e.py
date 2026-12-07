@@ -278,6 +278,29 @@ def test_origin_hotspots_persist_on_the_map(page):
     assert _real_problems(page) == []
 
 
+def test_hold_parks_events_and_resume_shows_them(page):
+    # Regression: events that arrived during HOLD were dropped from the feed for good.
+    _wait_until_live(page)
+    page.wait_for_function("() => document.querySelectorAll('#feed .row').length > 0")
+    page.locator("#hold").click()
+    frozen = page.locator("#feed .row").first.text_content()
+    total_at_hold = int(page.locator("#total").text_content().replace(",", ""))
+    page.wait_for_function(
+        f"() => Number(document.getElementById('total').textContent.replace(/,/g, '')) >= {total_at_hold + 2}",
+        timeout=20_000,
+    )
+    assert page.locator("#feed .row").first.text_content() == frozen  # still frozen
+
+    page.locator("#hold").click()  # RESUME
+    page.wait_for_function(
+        "(frozen) => document.querySelector('#feed .row').textContent !== frozen",
+        arg=frozen,
+        timeout=5_000,
+    )
+    page.locator(".toast", has_text="Resumed").wait_for(timeout=5_000)
+    assert page.locator("#hold").text_content() == "HOLD"
+
+
 def test_fingerprint_and_key_panels_fill_from_the_stream(page):
     _wait_until_live(page)
     page.wait_for_function(
