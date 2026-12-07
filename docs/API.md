@@ -33,18 +33,21 @@ Liveness probe; never requires authentication.
   "credentials": "full",
   "mask_ips": false,
   "geo_provider": "ipwhois",
-  "basemap": "tiles"
+  "basemap": "tiles",
+  "stream": "socketio"
 }
 ```
 
 `interactive` and `demo` are true when `SEED_DEMO` is on. `credentials` is
 `full`, `masked` or `hidden`; `geo_provider` is `ipwhois`, `maxmind` or `none`;
-`basemap` is `tiles` or `offline`.
+`basemap` is `tiles` or `offline`; `stream` is `socketio` or `poll` (`STREAM_MODE`).
 
-### `GET /api/attacks?limit=N`
+### `GET /api/attacks?limit=N&since=T`
 
 The newest `N` buffered events (default and maximum `MAX_RECENT`; values below 1
-become 1), **oldest first**. `400` if `limit` is not an integer. Records follow the
+become 1), **oldest first**. With `since` (ISO 8601), only events whose timestamp is
+at or after `T` are returned: pass the newest timestamp you have and de-duplicate by
+`id`. `400` if `limit` is not an integer or `since` is not a timestamp. Records follow the
 [event schema](#event-schema) after redaction.
 
 ### `GET /api/stats`
@@ -113,6 +116,14 @@ named `attacks-YYYYMMDDTHHMMSSZ.csv|json`, with `Cache-Control: no-store`.
   left numeric.
 - `400` for an unknown `format` or a non-integer `limit`.
 
+### `POST /api/simulate`
+
+Demo mode only (`404` otherwise). Body `{"lat": <-85..85>, "lon": <-180..180>}` as JSON;
+returns `201` with the created event (redacted like the stream). The limits of the
+Socket.IO `simulate` event apply per client address: `429` with `Retry-After` when
+exceeded, `400` for an invalid body. Poll-stream clients use it because their next poll
+may be answered by another serverless instance.
+
 ### `GET /metrics`
 
 Prometheus text format 0.0.4, only when `METRICS_ENABLED=1` (`404` otherwise).
@@ -130,6 +141,16 @@ Prometheus text format 0.0.4, only when `METRICS_ENABLED=1` (`404` otherwise).
 | `live_attack_map_geo_lookups_total` | counter | `result` = `hit` / `miss` / `error` / `suspended` / `skipped` |
 | `live_attack_map_geo_provider_suspended` | gauge | `provider` |
 | `live_attack_map_connected_clients` | gauge | |
+
+## Poll stream (`STREAM_MODE=poll`)
+
+For hosts that route each request to any of several instances (Vercel). The bundled
+page calls `GET /api/attacks` once (history), then `GET /api/attacks?since=<newest
+timestamp>` every 2 s (15 s while hidden) and `GET /api/stats` every 4 s. With
+`SEED_DEMO`, each request publishes the demo events due from a deterministic,
+clock-driven schedule (one per `SEED_DRIP_SECONDS` slot, back-filling `SEED_SPREAD`
+minutes), and demo event ids use a fixed public key, so every instance returns the same
+events with the same ids.
 
 ## Socket.IO
 

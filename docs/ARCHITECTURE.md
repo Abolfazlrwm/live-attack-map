@@ -117,6 +117,18 @@ _publish: enrich (target, keyed id) ─▶ stats.add(raw) ─▶ privacy.apply �
   `MANIFEST.json`). The basemap is Esri tiles with an automatic fallback to a built-in
   Natural Earth map (`BASEMAP=offline` uses only the built-in map).
 
+### Serverless mode (`STREAM_MODE=poll`)
+
+Socket.IO keeps each session in one process. On Vercel, requests of one session reach
+different instances, and the 2.3.1 deployment showed it: long-polls answered by another
+instance failed with "unknown sid" (HTTP 400) and the page reconnected every few seconds.
+`api/index.py` therefore selects the poll stream: browsers poll `/api/attacks?since=` and
+`/api/stats`, and map clicks use `POST /api/simulate`. Demo traffic comes from
+`demo.scheduled_attacks()`, a schedule derived only from the clock (one event per slot,
+`random.Random` seeded with the slot number), published on every request under a lock;
+demo ids use a fixed key. Instances never communicate, yet any of them returns the same
+events with the same ids.
+
 ## Limits and trade-offs
 
 - **Single process.** Horizontal scaling would need a message queue for Socket.IO and

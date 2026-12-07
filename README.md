@@ -77,6 +77,11 @@ plan: it sleeps when idle, and the first visit wakes it in about 30 seconds).
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Abolfazlrwm/live-attack-map)
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FAbolfazlrwm%2Flive-attack-map&env=SEED_DEMO&project-name=live-attack-map&repository-name=live-attack-map)
 
+On Vercel the dashboard runs with `STREAM_MODE=poll`: serverless instances share no
+memory and Socket.IO sessions cannot survive a request landing on another instance, so
+browsers poll the REST API and every instance publishes the same clock-driven demo
+schedule.
+
 Both buttons deploy the **dashboard in demo mode** ([`render.yaml`](render.yaml),
 [`api/index.py`](api/index.py) + [`vercel.json`](vercel.json)). The honeypot itself
 needs a raw TCP port, which free web platforms do not offer — run it on any VPS with
@@ -165,6 +170,7 @@ message naming the variable (for example `MAX_RECENT must be an integer, got 'lo
 | `GEO_PROVIDER` | `ipwhois` | `ipwhois` (HTTPS API), `maxmind` (local database) or `none` |
 | `GEOIP_CITY_DB` / `GEOIP_ASN_DB` | unset | GeoLite2/GeoIP2 City (required for `maxmind`) and optional ASN `.mmdb` files |
 | `BASEMAP` | `tiles` | `tiles` (Esri, automatic offline fallback) or `offline` (built-in map, no third-party requests) |
+| `STREAM_MODE` | `socketio` | `socketio` (push; one long-lived process) or `poll` (stateless REST polling for serverless hosts; the Vercel entry's default) |
 | `METRICS_ENABLED` | off | Serve Prometheus metrics at `/metrics` |
 | `TRUSTED_PROXY_HOPS` | `0` | Reverse proxies whose `X-Forwarded-*` headers are trusted (0–5) |
 | `FRAME_ANCESTORS` | unset (any) | CSP `frame-ancestors` sources allowed to embed the dashboard, e.g. `'self'` |
@@ -231,10 +237,11 @@ example, and [SECURITY.md](SECURITY.md) to report a vulnerability.
 | `GET /` | Dashboard |
 | `GET /healthz` | Liveness: status, version, uptime, buffered events (never requires auth) |
 | `GET /api/config` | Map target, buffer size, version, demo/privacy/geo/basemap settings |
-| `GET /api/attacks?limit=N` | Newest N buffered events, oldest first |
+| `GET /api/attacks?limit=N&since=T` | Newest N buffered events, oldest first; `since` keeps events at or after an ISO 8601 time |
 | `GET /api/stats` | Totals, unique sources, last-60s rate, top lists, 30-minute timeline |
 | `GET /api/timeline?minutes=M` | Events per minute for the last M minutes (1–1440) |
 | `GET /api/export?format=csv\|json&limit=N` | Download buffered events |
+| `POST /api/simulate` | Demo mode: launch a simulated attack from `{"lat", "lon"}` (poll stream) |
 | `GET /metrics` | Prometheus metrics (with `METRICS_ENABLED=1`) |
 
 Socket.IO: clients that connect with `auth: {protocol: 2}` receive one `history`
