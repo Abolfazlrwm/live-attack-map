@@ -466,7 +466,7 @@ def poll_demo(monkeypatch):
             {"STREAM_MODE": "poll", "SEED_SPREAD": "10", "SEED_DRIP_SECONDS": "5"}
         ),
     )
-    monkeypatch.setattr(app_module, "_demo_published_until", None)
+    monkeypatch.setattr(app_module._demo_schedule, "published_until", None)
 
 
 def test_poll_demo_backfills_then_publishes_only_new_scheduled_events(poll_demo):
@@ -490,7 +490,7 @@ def test_poll_demo_events_get_the_same_id_in_every_instance(poll_demo):
     # A second "instance": fresh buffer, same clock -> same events, same ids.
     with app_module._recent_lock:
         app_module._recent.clear()
-    app_module._demo_published_until = None
+    app_module._demo_schedule.published_until = None
     app_module.publish_scheduled_demo(now)
     with app_module._recent_lock:
         assert [record["id"] for record in app_module._recent] == first

@@ -118,9 +118,18 @@ _EVENT_ID_KEY = secrets.token_bytes(16)
 #: Synthetic events hide nothing, so their ids use a fixed public key: every
 #: serverless instance then gives the same demo event the same id.
 _DEMO_ID_KEY = b"live-attack-map/demo-event-id/v1"
-_demo_schedule_lock = threading.Lock()
-#: Unix time up to which the clock-driven demo schedule has been published.
-_demo_published_until: float | None = None
+
+
+class _ScheduleCursor:
+    """How far the clock-driven demo schedule has been published (poll mode)."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        #: Unix time up to which scheduled events are published; None = not started.
+        self.published_until: float | None = None
+
+
+_demo_schedule = _ScheduleCursor()
 _clients_lock = threading.Lock()
 _connected_clients = 0
 _security_headers = security_headers(
@@ -292,17 +301,16 @@ def publish_scheduled_demo(now: float | None = None) -> int:
     whichever instance answers a poll returns the same events with the same
     ids. The first call back-fills the last ``SEED_SPREAD`` minutes.
     """
-    global _demo_published_until
     now = time.time() if now is None else now
     window_start = now - settings.seed_spread_minutes * 60
-    with _demo_schedule_lock:
+    with _demo_schedule.lock:
         start = window_start
-        if _demo_published_until is not None:
-            start = max(_demo_published_until, window_start)
+        if _demo_schedule.published_until is not None:
+            start = max(_demo_schedule.published_until, window_start)
         if now <= start:
             return 0
         records = scheduled_attacks(start, now, settings.seed_drip_seconds)
-        _demo_published_until = now
+        _demo_schedule.published_until = now
         # Published under the lock so concurrent requests keep the buffer in order.
         for record in records:
             queue_record(record)
