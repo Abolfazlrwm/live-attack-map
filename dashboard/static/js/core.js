@@ -172,6 +172,21 @@
     return Math.min(18, 2.5 + 2 * Math.sqrt(n));
   }
 
+  /** The newest parseable timestamp among `records` and `current` (kept as sent). */
+  function latestTimestamp(records, current) {
+    let best = current || null;
+    let bestTime = best ? Date.parse(best) : -Infinity;
+    (records || []).forEach((record) => {
+      const value = record && record.timestamp;
+      const time = typeof value === 'string' ? Date.parse(value) : NaN;
+      if (Number.isFinite(time) && time > bestTime) {
+        best = value;
+        bestTime = time;
+      }
+    });
+    return best;
+  }
+
   /** "Moscow, Russia", "Russia" or "Unknown origin". */
   function placeLabel(record) {
     const city = record && record.city && record.city !== '-' ? String(record.city) : '';
@@ -307,6 +322,7 @@
     hotspotRadius,
     keyLabel,
     keyTypeLabel,
+    latestTimestamp,
     meterWidth,
     offeredKeyLabel,
     passwordText,
