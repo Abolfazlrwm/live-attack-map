@@ -149,3 +149,50 @@ test('flattenGeometry leaves ordinary geometry untouched', () => {
   assert.equal(jumpsIn(LAM.flattenGeometry(multi).coordinates[0][0]), 0);
   assert.equal(LAM.flattenGeometry(null), null);
 });
+
+test('keyTypeLabel shortens OpenSSH key type names', () => {
+  assert.equal(LAM.keyTypeLabel('ssh-ed25519'), 'ED25519');
+  assert.equal(LAM.keyTypeLabel('ssh-rsa'), 'RSA');
+  assert.equal(LAM.keyTypeLabel('ecdsa-sha2-nistp256'), 'ECDSA');
+  assert.equal(LAM.keyTypeLabel('sk-ssh-ed25519@openssh.com'), 'SK-ED25519');
+  assert.equal(LAM.keyTypeLabel(''), 'KEY');
+});
+
+test('shortFingerprint keeps the scheme and a readable prefix', () => {
+  const full = 'SHA256:' + 'A'.repeat(43);
+  assert.equal(LAM.shortFingerprint(full), 'SHA256:AAAAAAAAAA…');
+  assert.equal(LAM.shortFingerprint('SHA256:abc'), 'SHA256:abc');
+  assert.equal(LAM.shortFingerprint('x'.repeat(20)), 'x'.repeat(16) + '…');
+  assert.equal(LAM.shortFingerprint(null), '');
+});
+
+test('fingerprintLabel pairs a short HASSH with its client', () => {
+  const hassh = '0123456789abcdef0123456789abcdef';
+  assert.equal(LAM.fingerprintLabel(hassh, 'SSH-2.0-Go'), '01234567… · Go');
+  assert.equal(LAM.fingerprintLabel(hassh, ''), '01234567…');
+  assert.equal(LAM.fingerprintLabel('', ''), '(none)');
+});
+
+test('secretText shows the offered key for public-key attempts', () => {
+  const key = { auth_method: 'publickey', key_type: 'ssh-rsa', key_fingerprint: 'SHA256:' + 'b'.repeat(43) };
+  assert.equal(LAM.secretText(key), 'RSA SHA256:bbbbbbbbbb…');
+  assert.equal(LAM.secretText({ auth_method: 'password', password: 'toor' }), 'toor');
+  assert.equal(LAM.secretText({ password: '' }), '(empty)');
+  assert.equal(LAM.secretText({ username: 'root' }), null); // withheld (CREDENTIAL_DISPLAY=hidden)
+});
+
+test('hotspots merge nearby events and grow sub-linearly', () => {
+  assert.equal(LAM.hotspotKey([55.7558, 37.6173]), '55.8,37.6');
+  assert.equal(LAM.hotspotKey([55.7801, 37.6299]), '55.8,37.6');
+  assert.notEqual(LAM.hotspotKey([55.7558, 37.6173]), LAM.hotspotKey([59.93, 30.33]));
+  assert.ok(LAM.hotspotRadius(4) > LAM.hotspotRadius(1));
+  assert.ok(LAM.hotspotRadius(100) - LAM.hotspotRadius(25) < LAM.hotspotRadius(25));
+  assert.equal(LAM.hotspotRadius(1e9), 18);
+  assert.equal(LAM.hotspotRadius(0), LAM.hotspotRadius(1));
+});
+
+test('placeLabel names the origin as precisely as the data allows', () => {
+  assert.equal(LAM.placeLabel({ city: 'Lagos', country: 'Nigeria' }), 'Lagos, Nigeria');
+  assert.equal(LAM.placeLabel({ city: '-', country: 'Simulated' }), 'Simulated');
+  assert.equal(LAM.placeLabel({}), 'Unknown origin');
+});

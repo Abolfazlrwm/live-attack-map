@@ -339,3 +339,15 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .lists .k.none { color: var(--muted); }
 .feed .row.demo .cc { border-style: dashed; }
 body.offline-basemap #map { background: #0b0d11; }
+
+/* ── map tooltips, origin hotspots, offered keys (2.3) ──────── */
+.leaflet-tooltip {
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  font: 500 10.5px var(--mono); padding: 4px 8px;
+}
+.leaflet-tooltip-top::before { border-top-color: var(--line); }
+.leaflet-interactive.hotspot { transition: fill-opacity 0.2s ease; }
+.leaflet-interactive.hotspot:hover { fill-opacity: 0.6; }
+.feed .cred i.key { color: var(--amber); opacity: 0.85; }

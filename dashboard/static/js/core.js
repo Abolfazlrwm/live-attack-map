@@ -124,6 +124,62 @@
     return String(version || '').replace(/^SSH-[\d.]+-/, '') || '(unknown)';
   }
 
+  /** "ssh-ed25519" -> "ED25519", "ssh-rsa" -> "RSA", "ecdsa-sha2-nistp256" -> "ECDSA". */
+  function keyTypeLabel(type) {
+    const text = String(type || '');
+    if (!text) return 'KEY';
+    if (text.startsWith('ecdsa-')) return 'ECDSA';
+    if (text.startsWith('sk-')) return 'SK-' + keyTypeLabel(text.slice(3).replace(/@.*$/, ''));
+    return text.replace(/^ssh-/, '').replace(/@.*$/, '').toUpperCase();
+  }
+
+  /** "SHA256:<43 chars>" -> "SHA256:<first 10>…"; anything else is cut to 16 characters. */
+  function shortFingerprint(fingerprint) {
+    const text = String(fingerprint || '');
+    const match = /^SHA256:(.+)$/.exec(text);
+    if (match) return 'SHA256:' + match[1].slice(0, 10) + (match[1].length > 10 ? '…' : '');
+    return text.length > 16 ? text.slice(0, 16) + '…' : text;
+  }
+
+  /** HASSH list label: first 8 hex digits, plus the client seen with it. */
+  function fingerprintLabel(hassh, client) {
+    const text = String(hassh || '');
+    const short = text.length > 8 ? text.slice(0, 8) + '…' : text || '(none)';
+    return client ? short + ' · ' + clientLabel(client) : short;
+  }
+
+  /** Offered-key list label: "ED25519 SHA256:AbCdEfGhIj…". */
+  function offeredKeyLabel(fingerprint, type) {
+    return keyTypeLabel(type) + ' ' + shortFingerprint(fingerprint);
+  }
+
+  /** What the feed shows after "user:": the password, the offered key, or null (withheld). */
+  function secretText(record) {
+    if (record && record.auth_method === 'publickey') {
+      return offeredKeyLabel(record.key_fingerprint, record.key_type);
+    }
+    return passwordText(record);
+  }
+
+  /** Map hotspots merge events within about 0.1° (≈ 11 km), i.e. the same city. */
+  function hotspotKey(point) {
+    return point[0].toFixed(1) + ',' + point[1].toFixed(1);
+  }
+
+  /** Marker radius in pixels: grows with the square root of the count, capped. */
+  function hotspotRadius(count) {
+    const n = Math.max(1, Number(count) || 1);
+    return Math.min(18, 2.5 + 2 * Math.sqrt(n));
+  }
+
+  /** "Moscow, Russia", "Russia" or "Unknown origin". */
+  function placeLabel(record) {
+    const city = record && record.city && record.city !== '-' ? String(record.city) : '';
+    const country = record && record.country ? String(record.country) : '';
+    if (city && country) return city + ', ' + country;
+    return city || country || 'Unknown origin';
+  }
+
   function meterWidth(value, peak) {
     return Math.max(4, Math.round((value / Math.max(1, peak)) * 100));
   }
@@ -242,16 +298,24 @@
     coordinates,
     countryCode,
     eventKey,
+    fingerprintLabel,
     flattenGeometry,
     flattenRing,
     formatCount,
     hotBars,
+    hotspotKey,
+    hotspotRadius,
     keyLabel,
+    keyTypeLabel,
     meterWidth,
+    offeredKeyLabel,
     passwordText,
     pathIndex,
+    placeLabel,
     pressureLevel,
+    secretText,
     sharePercent,
+    shortFingerprint,
     shortestLongitude,
     shouldUseOfflineBasemap,
     utcTime,
