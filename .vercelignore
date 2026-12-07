@@ -1,0 +1,11 @@
+# The Vercel CLI ignores .gitignore and uploads every file in the folder you deploy
+# from. Allow-list only what the serverless demo needs (api/index.py, the dashboard
+# package, its dependencies and routing). Everything else stays local, notably the
+# honeypot's SSH host key in data/, attack logs in logs/, .env files and virtualenvs.
+/*
+!/api
+!/dashboard
+!/requirements.txt
+!/vercel.json
+**/__pycache__
+**/*.pyc
