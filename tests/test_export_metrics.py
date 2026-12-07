@@ -51,6 +51,13 @@ def test_formula_prefixes_are_neutralised(payload):
     assert spreadsheet_safe(payload) == "'" + payload
 
 
+def test_nul_in_a_credential_does_not_break_the_csv_export():
+    # Regression (found by the Hypothesis suite on Python 3.10): csv.writer raised
+    # "need to escape" for NUL, so one such SSH attempt made every export fail.
+    body = to_csv([{"username": "root", "password": "pass\x00word"}], ("username", "password"))
+    assert list(csv.reader(io.StringIO(body)))[1] == ["root", "pass\\x00word"]
+
+
 def test_csv_cell_starting_with_a_line_feed_is_neutralised():
     body = to_csv([{"password": "\n=HYPERLINK(1)"}], ("password",))
     assert list(csv.reader(io.StringIO(body)))[1] == ["'\n=HYPERLINK(1)"]

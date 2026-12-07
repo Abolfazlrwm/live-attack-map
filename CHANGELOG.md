@@ -6,6 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-07
+
+### Security
+- Dependency lower bounds now exclude releases with published advisories: `flask>=3.1.3`
+  (CVE-2026-27205), `paramiko>=5.0` (CVE-2026-44405), `requests>=2.33.0`
+  (CVE-2024-35195, CVE-2024-47081, CVE-2026-25645). The locked versions were already
+  patched, but `pip install live-attack-map` could keep an older, vulnerable release
+  that satisfied the previous bounds. CI now audits the lowest allowed versions too.
+- The Docker base image is pinned by digest.
+
+### Fixed
+- On Python 3.10, one SSH attempt with a NUL byte in the username or password made
+  every CSV export fail with HTTP 500 (`csv` cannot write NUL there) while the record
+  was buffered. NUL is now exported as `\x00`. Found by the new property-based tests.
+
+### Tests
+- Property-based tests (Hypothesis) for record normalisation, HASSH parsing, CSV export,
+  secret masking, the log tailer and the aggregates.
+- The Compose monitoring test raises explicitly on timeout (CodeQL `py/mixed-returns`).
+
 ## [2.3.0] - 2026-12-07
 
 Threat-intelligence and supply-chain release. Every defect below was reproduced on
