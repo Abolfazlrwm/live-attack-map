@@ -163,3 +163,12 @@ def test_indicator_labels_stay_bounded():
         stats.add(_at(1, hassh=f"{index:032x}", client_version=f"SSH-2.0-bot{index}"))
     assert len(stats._fingerprints) <= 8
     assert len(stats._fingerprint_clients) <= 9
+
+
+def test_attempts_are_counted_per_authentication_method():
+    stats = AttackStats(clock=Clock())
+    stats.add(_at(1, auth_method="password", password="x"))
+    stats.add(_at(1, password="legacy"))  # logged before 2.3.0: no auth_method
+    stats.add(_at(1, auth_method="publickey", key_fingerprint="SHA256:k"))
+    stats.add(_at(1, auth_method="keyboard-interactive"))
+    assert stats.snapshot()["auth_methods"] == {"password": 2, "publickey": 1, "other": 1}

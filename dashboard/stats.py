@@ -31,6 +31,8 @@ TIMELINE_MAX_MINUTES = 1440
 RATE_WINDOW_SECONDS = 60
 DEFAULT_TIMELINE_MINUTES = 30
 DEFAULT_TOP_N = 6
+#: Authentication methods counted separately; anything else is "other".
+AUTH_METHODS = ("password", "publickey")
 
 
 class TopCounter:
@@ -104,6 +106,7 @@ class AttackStats:
             self._usernames = TopCounter(self.max_keys)
             self._passwords = TopCounter(self.max_keys)
             self._clients = TopCounter(1000)
+            self._methods: dict[str, int] = {}
             self._fingerprints = TopCounter(self.MAX_INDICATORS)
             self._keys = TopCounter(self.MAX_INDICATORS)
             # Display context per indicator: the banner seen with a HASSH,
@@ -154,6 +157,11 @@ class AttackStats:
             self._usernames.add(record.get("username") or "")
             if "password" in record:
                 self._passwords.add(record.get("password") or "")
+            method = record.get("auth_method")
+            if method not in AUTH_METHODS:
+                # Records from before 2.3.0 carry no method; they were passwords.
+                method = "password" if "password" in record else "other"
+            self._methods[method] = self._methods.get(method, 0) + 1
             client = record.get("client_version")
             if client:
                 self._clients.add(client)
@@ -240,6 +248,9 @@ class AttackStats:
                 "unique_sources_capped": self._sources_capped,
                 "countries": len(self._real_countries),
                 "last_60s": self._last_window(now),
+                "auth_methods": {
+                    name: self._methods.get(name, 0) for name in (*AUTH_METHODS, "other")
+                },
                 "top": top,
                 "timeline": timeline,
                 "since": datetime.fromtimestamp(self.started_at, tz=timezone.utc).isoformat(),

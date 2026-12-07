@@ -493,6 +493,9 @@ def metrics():
     snapshot = stats_snapshot()
     locator = geo.get_geolocator()
     live_events = int(snapshot["total"]) - int(snapshot["demo_total"])
+    methods = Metric("auth_attempts_total", "counter", "Login attempts by authentication method")
+    for method, count in snapshot["auth_methods"].items():
+        methods.add(count, method=method)
     lookups = Metric("geo_lookups_total", "counter", "Geolocation lookups by outcome")
     for outcome, count in locator.counters.items():
         lookups.add(count, result=outcome)
@@ -504,6 +507,7 @@ def metrics():
         Metric("events_total", "counter", "Attack events processed, by origin")
         .add(live_events, source="honeypot")
         .add(int(snapshot["demo_total"]), source="demo"),
+        methods,
         Metric("events_last_minute", "gauge", "Events in the last 60 seconds").add(
             int(snapshot["last_60s"])
         ),

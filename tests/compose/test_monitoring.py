@@ -158,7 +158,7 @@ class ComposeTests(unittest.TestCase):
         dashboard = eventually(
             lambda: get("/api/dashboards/uid/lam-sensor-health"), "provisioned panels"
         )
-        assert len(dashboard["dashboard"]["panels"]) == 4
+        assert len(dashboard["dashboard"]["panels"]) == 5
         prom_uid = get("/api/datasources/name/Prometheus")["uid"]
         prom = f"/api/datasources/proxy/uid/{prom_uid}/api/v1/query?"
         expr = 'up{job="live-attack-map"}'

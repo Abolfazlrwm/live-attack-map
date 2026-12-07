@@ -96,6 +96,28 @@
           "legendFormat": "{{source}}"
         }
       ]
+    },
+    {
+      "id": 5,
+      "title": "Attempts per minute by authentication method",
+      "type": "timeseries",
+      "description": "Password guesses versus public keys offered by bots (live_attack_map_auth_attempts_total).",
+      "datasource": "Prometheus",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (method) (rate(live_attack_map_auth_attempts_total[$__rate_interval])) * 60",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{method}}"
+        }
+      ]
     }
   ]
 }

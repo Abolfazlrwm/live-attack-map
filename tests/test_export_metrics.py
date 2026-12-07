@@ -121,6 +121,8 @@ def test_metrics_exposition(monkeypatch):
     assert 'live_attack_map_events_total{source="honeypot"} 1' in body
     assert 'live_attack_map_events_total{source="demo"} 1' in body
     assert "live_attack_map_connected_clients 1" in body
+    assert 'live_attack_map_auth_attempts_total{method="password"} 2' in body
+    assert 'live_attack_map_auth_attempts_total{method="publickey"} 0' in body
     assert 'live_attack_map_geo_lookups_total{result="hit"}' in body
     assert 'live_attack_map_build_info{version="' in body
     socket.disconnect()
