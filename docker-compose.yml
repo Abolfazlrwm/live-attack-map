@@ -11,11 +11,29 @@ services:
       - "2222"
       - --max-connections
       - "50"
+      # Bounded disk use: rotate at 100 MB and keep five backups (~600 MB at
+      # most). The dashboard and the monitoring collector follow rotations.
+      - --max-log-mb
+      - "100"
+      - --log-backups
+      - "5"
     ports:
       - "${HONEYPOT_BIND_IP:-127.0.0.1}:2222:2222"
     volumes:
       - ./logs:/app/logs
       - ./data:/app/data
+    healthcheck:
+      # Healthy once the listener answers with an SSH banner. The probe hangs
+      # up before authenticating, so it is never recorded as an attack.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import socket; s = socket.create_connection(('127.0.0.1', 2222), 3); assert s.recv(64).startswith(b'SSH-2.0-')"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped
 
   dashboard:
@@ -51,5 +69,6 @@ services:
       retries: 5
       start_period: 10s
     depends_on:
-      - honeypot
+      honeypot:
+        condition: service_started
     restart: unless-stopped
