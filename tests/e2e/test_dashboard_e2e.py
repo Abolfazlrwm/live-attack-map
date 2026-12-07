@@ -284,22 +284,16 @@ def test_hold_parks_events_and_resume_shows_them(page):
     page.wait_for_function("() => document.querySelectorAll('#feed .row').length > 0")
     page.locator("#hold").click()
     frozen = page.locator("#feed .row").first.text_content()
-    total_at_hold = int(page.locator("#total").text_content().replace(",", ""))
+    # The button counts the events parked while held (demo traffic keeps arriving).
     page.wait_for_function(
-        "(floor) => Number(document.getElementById('total').textContent.replace(/,/g, ''))"
-        " >= floor",
-        arg=total_at_hold + 2,
+        "() => Number(document.getElementById('hold').textContent.split('·')[1]) >= 2",
         timeout=20_000,
     )
     assert page.locator("#feed .row").first.text_content() == frozen  # still frozen
 
     page.locator("#hold").click()  # RESUME
-    page.wait_for_function(
-        "(frozen) => document.querySelector('#feed .row').textContent !== frozen",
-        arg=frozen,
-        timeout=5_000,
-    )
     page.locator(".toast", has_text="Resumed").wait_for(timeout=5_000)
+    assert page.locator("#feed .row").first.text_content() != frozen
     assert page.locator("#hold").text_content() == "HOLD"
 
 

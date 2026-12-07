@@ -504,20 +504,31 @@
     hold = next;
     holdButton.classList.toggle('active', hold);
     holdButton.setAttribute('aria-pressed', String(hold));
-    holdButton.textContent = hold ? 'RESUME' : 'HOLD';
     if (!hold) releaseHeld();
+    showHeldCount();
+  }
+
+  /** "RESUME" while held, with the number of events waiting once any arrive. */
+  function showHeldCount() {
+    if (!hold) {
+      holdButton.textContent = 'HOLD';
+      return;
+    }
+    holdButton.textContent = held.missed ? `RESUME · ${LAM.formatCount(held.missed)}` : 'RESUME';
   }
 
   function holdRecord(record) {
     held.records.push(record);
     if (held.records.length > FEED_LIMIT) held.records.shift();
     held.missed += 1;
+    showHeldCount();
   }
 
   function holdHistory(records) {
     held.history = records;
     held.records = [];
     held.missed = records.length;
+    showHeldCount();
   }
 
   function releaseHeld() {
