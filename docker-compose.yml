@@ -12,7 +12,7 @@ services:
       - --max-connections
       - "50"
     ports:
-      - "2222:2222"
+      - "${HONEYPOT_BIND_IP:-127.0.0.1}:2222:2222"
     volumes:
       - ./logs:/app/logs
       - ./data:/app/data
@@ -23,19 +23,23 @@ services:
     # The image's default command runs gunicorn (production WSGI server);
     # demo seeding happens in-process, so no dev-server override is needed.
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       PORT: "8080"
       LOG_PATH: /app/logs/attacks.jsonl
+      DASHBOARD_USERNAME: "${DASHBOARD_USERNAME:-}"
+      DASHBOARD_PASSWORD: "${DASHBOARD_PASSWORD:-}"
+      CREDENTIAL_DISPLAY: "${CREDENTIAL_DISPLAY:-hidden}"
+      MASK_SOURCE_IPS: "${MASK_SOURCE_IPS:-1}"
       TARGET_LAT: "35.6892"
       TARGET_LON: "51.3890"
       TARGET_LABEL: Honeypot
-      SEED_DEMO: "1"
+      SEED_DEMO: "${SEED_DEMO:-1}"
       SEED_COUNT: "60"
       # Aggregate counters for the optional monitoring stack (no raw events).
       METRICS_ENABLED: "1"
     volumes:
-      - ./logs:/app/logs
+      - ./logs:/app/logs:ro
     healthcheck:
       test:
         - CMD

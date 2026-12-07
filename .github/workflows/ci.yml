@@ -137,6 +137,10 @@ jobs:
           test "$total" -ge 60
           curl -fsSI http://127.0.0.1:8080/ | grep -i "content-security-policy"
           docker exec dashboard id -u | grep -qx 1000
+      - name: Verify the private monitoring pipeline and provisioned Grafana dashboard
+        env:
+          LAM_MONITORING_INTEGRATION: "1"
+        run: python3 tests/compose/test_monitoring.py -v
       - name: Smoke-test the honeypot entry point
         run: docker run --rm live-attack-map:ci python -m honeypot.server --help
       - name: Show container logs on failure

@@ -1,0 +1,28 @@
+// Only this file is tailed. No Docker socket, service discovery or general container logs.
+loki.source.file "attempts" {
+  targets = [{
+    __path__ = "/var/log/honeypot/attacks.jsonl",
+    job      = "honeypot",
+  }]
+  tail_from_end = true
+  forward_to    = [loki.process.safe_events.receiver]
+}
+
+// Replace the entire line rather than blacklisting known sensitive fields. Even a
+// non-JSON line or a future sensor field must not be copied to the remote log store.
+loki.process "safe_events" {
+  stage.template {
+    source   = "safe_message"
+    template = "Honeypot log entry observed"
+  }
+  stage.output {
+    source = "safe_message"
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

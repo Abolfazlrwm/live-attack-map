@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: Sensor health
+    folder: Live Attack Map
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards

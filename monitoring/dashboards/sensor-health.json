@@ -1,0 +1,101 @@
+{
+  "uid": "lam-sensor-health",
+  "title": "Sensor health",
+  "tags": [
+    "live-attack-map"
+  ],
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timezone": "utc",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Sensor availability",
+      "type": "stat",
+      "description": "1 = Prometheus can scrape the dashboard; 0 = scrape failed.",
+      "datasource": "Prometheus",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"live-attack-map\"}",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Connected viewers",
+      "type": "stat",
+      "description": "Current Socket.IO connections.",
+      "datasource": "Prometheus",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "live_attack_map_connected_clients",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Geolocation queue",
+      "type": "timeseries",
+      "description": "Events waiting for a lookup.",
+      "datasource": "Prometheus",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "live_attack_map_geo_queue_depth",
+          "instant": false,
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Attempts per minute by source",
+      "type": "timeseries",
+      "description": "Average attempts per minute. Demo and sensor traffic are shown separately.",
+      "datasource": "Prometheus",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (source) (rate(live_attack_map_events_total[$__rate_interval])) * 60",
+          "instant": false,
+          "range": true,
+          "legendFormat": "{{source}}"
+        }
+      ]
+    }
+  ]
+}
