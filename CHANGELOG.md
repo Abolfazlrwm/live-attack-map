@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   every fresh install, or re-created during rotation. A static Alloy target missing at
   start-up was skipped for good, so Loki received nothing until the collector was
   restarted. The honeypot now also creates the empty log as soon as it starts.
+- `vercel deploy` now uploads an allow-list only (`.vercelignore`). The Vercel CLI does
+  not read `.gitignore`, so deploying from a checkout that had run the honeypot uploaded
+  its SSH host key (`data/`), attack logs (`logs/`) and `.env` with the demo.
 
 ## [2.2.0] - 2026-12-06
 

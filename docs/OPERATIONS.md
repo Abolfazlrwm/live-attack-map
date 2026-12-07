@@ -152,6 +152,9 @@ Useful alerts: `live_attack_map_geo_provider_suspended == 1` (geolocation down),
 - **Vercel** (`api/index.py`, `vercel.json`) runs the dashboard as a serverless
   function. There is no WebSocket support, so Socket.IO uses long-polling, and each cold
   instance starts with fresh demo data.
+  `vercel deploy` uploads only the files allow-listed in `.vercelignore` (the CLI does not
+  read `.gitignore`), so a checkout that has run the honeypot never ships its SSH host
+  key, attack logs or `.env`.
 
 Both are demo-only: neither platform can expose the honeypot's raw TCP port.
 
