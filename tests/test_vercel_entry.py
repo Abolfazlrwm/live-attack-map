@@ -44,3 +44,11 @@ def test_serverless_entry_defaults_log_path_to_tmp(monkeypatch):
     monkeypatch.delenv("LOG_PATH", raising=False)
     _entry_module()
     assert Path(sys.modules["api.index"].os.environ["LOG_PATH"]).as_posix() == "/tmp/attacks.jsonl"
+
+
+def test_serverless_entry_defaults_to_the_stateless_poll_stream(monkeypatch):
+    # Regression: on Vercel, Socket.IO polls reaching another instance failed
+    # with "unknown sid" (HTTP 400) and the dashboard kept reconnecting.
+    monkeypatch.delenv("STREAM_MODE", raising=False)
+    _entry_module()
+    assert sys.modules["api.index"].os.environ["STREAM_MODE"] == "poll"

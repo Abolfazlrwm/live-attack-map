@@ -120,3 +120,9 @@ Remaining Scorecard items are process or policy decisions rather than code defec
 pip commands in CI are version- but not hash-pinned, there is no CII Best Practices
 badge, changes are merged without a second reviewer (single maintainer), and no fuzzing
 service is integrated (property-based tests cover the parsers instead).
+
+## Production finding (2.4.0)
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 46 | H | **The live Vercel demo reconnected continuously.** Browser test against production 2.3.1: Socket.IO long-polls that reached another serverless instance failed with "unknown sid" (HTTP 400): 18 failed requests and 9 reconnects in 30 s, first `LINK LIVE` after 17 s; instances also served different random demo data | `STREAM_MODE=poll` (default of the Vercel entry): REST polling, `POST /api/simulate`, deterministic clock-driven demo schedule with instance-independent ids |

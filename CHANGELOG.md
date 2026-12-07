@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-07
+
+### Fixed
+- **Vercel demo kept reconnecting.** Vercel routes each request to any of several
+  instances, but a Socket.IO session lives in one process: long-polls that reached
+  another instance failed with "unknown sid" (HTTP 400; 18 failures and 9 reconnects in
+  30 s on the live demo), and every instance showed different random demo data.
+
+### Added
+- `STREAM_MODE=poll`: a stateless stream for serverless hosts, and the default of the
+  Vercel entry. Browsers poll `GET /api/attacks?since=<timestamp>` and `/api/stats`; map
+  clicks use the new `POST /api/simulate`, which returns the created event.
+- Deterministic, clock-driven demo schedule (`dashboard.demo.scheduled_attacks`): every
+  instance publishes the same demo events with the same ids, without shared state.
+- `since` parameter for `GET /api/attacks`; `stream` in `/api/config`; the footer shows
+  the active stream.
+
+Socket.IO remains the default everywhere else and is unchanged.
+
 ## [2.3.1] - 2026-12-07
 
 ### Security

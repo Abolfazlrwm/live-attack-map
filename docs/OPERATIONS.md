@@ -160,8 +160,9 @@ Useful alerts: `live_attack_map_geo_provider_suspended == 1` (geolocation down),
 - **Render** (`render.yaml`) builds the Docker image and runs gunicorn on the `$PORT`
   Render provides, with `/healthz` as the health check. Free instances sleep when idle.
 - **Vercel** (`api/index.py`, `vercel.json`) runs the dashboard as a serverless
-  function. There is no WebSocket support, so Socket.IO uses long-polling, and each cold
-  instance starts with fresh demo data.
+  function with `STREAM_MODE=poll`: requests may reach any instance, so the page polls the
+  REST API instead of holding a Socket.IO session, and every instance publishes the same
+  clock-driven demo schedule. Set `SEED_DEMO=1` for the production environment.
   `vercel deploy` uploads only the files allow-listed in `.vercelignore` (the CLI does not
   read `.gitignore`), so a checkout that has run the honeypot never ships its SSH host
   key, attack logs or `.env`.

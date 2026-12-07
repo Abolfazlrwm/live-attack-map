@@ -196,3 +196,12 @@ test('placeLabel names the origin as precisely as the data allows', () => {
   assert.equal(LAM.placeLabel({ city: '-', country: 'Simulated' }), 'Simulated');
   assert.equal(LAM.placeLabel({}), 'Unknown origin');
 });
+
+test('latestTimestamp tracks the newest event for incremental polling', () => {
+  const a = '2026-12-07T10:00:00+00:00';
+  const b = '2026-12-07T10:00:05.250000+00:00';
+  assert.equal(LAM.latestTimestamp([{ timestamp: a }, { timestamp: b }], null), b);
+  assert.equal(LAM.latestTimestamp([{ timestamp: a }], b), b); // never goes backwards
+  assert.equal(LAM.latestTimestamp([{ timestamp: 'garbage' }, {}], null), null);
+  assert.equal(LAM.latestTimestamp([], a), a);
+});

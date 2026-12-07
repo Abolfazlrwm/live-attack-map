@@ -11,6 +11,7 @@ import functools
 import hashlib
 import json
 import logging
+import math
 import queue
 import random
 import secrets
@@ -27,7 +28,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import __version__, geo
 from .config import ConfigError, Settings, demo_mode_enabled
-from .demo import generate_history, make_attack
+from .demo import generate_history, make_attack, scheduled_attacks
 from .export import EXPORT_FIELDS, FORMATS, to_csv, to_json
 from .geo import geolocate, is_public_ip
 from .metrics import CONTENT_TYPE as METRICS_CONTENT_TYPE
@@ -114,6 +115,21 @@ _privacy = PrivacyPolicy(settings.credential_display, settings.mask_source_ips)
 _auth = BasicAuthGate(settings.dashboard_username, settings.dashboard_password)
 _simulate_bucket = TokenBucket(SIMULATE_GLOBAL_RATE, SIMULATE_GLOBAL_BURST)
 _EVENT_ID_KEY = secrets.token_bytes(16)
+#: Synthetic events hide nothing, so their ids use a fixed public key: every
+#: serverless instance then gives the same demo event the same id.
+_DEMO_ID_KEY = b"live-attack-map/demo-event-id/v1"
+
+
+class _ScheduleCursor:
+    """How far the clock-driven demo schedule has been published (poll mode)."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        #: Unix time up to which scheduled events are published; None = not started.
+        self.published_until: float | None = None
+
+
+_demo_schedule = _ScheduleCursor()
 _clients_lock = threading.Lock()
 _connected_clients = 0
 _security_headers = security_headers(
@@ -179,15 +195,18 @@ def enrich(record: dict) -> dict:
     ``id`` identifies the event for client-side de-duplication. It is a keyed
     hash with a per-process random key: an unkeyed hash of the raw record
     would let anyone brute-force a hidden password or a masked address offline.
+    Synthetic demo events use a fixed key instead, so their ids agree across
+    processes (required by the stateless poll stream).
     """
     enriched = dict(record)
     enriched["target"] = dict(TARGET)
     material = json.dumps(record, sort_keys=True, default=str).encode("utf-8", "surrogatepass")
-    enriched["id"] = hashlib.blake2s(material, key=_EVENT_ID_KEY, digest_size=8).hexdigest()
+    key = _DEMO_ID_KEY if record.get("demo") is True else _EVENT_ID_KEY
+    enriched["id"] = hashlib.blake2s(material, key=key, digest_size=8).hexdigest()
     return enriched
 
 
-def _publish(record: dict) -> None:
+def _publish(record: dict) -> dict:
     """Count the raw event, then buffer and broadcast its public (redacted) view."""
     enriched = enrich(record)
     _stats.add(enriched)
@@ -195,6 +214,7 @@ def _publish(record: dict) -> None:
     with _recent_lock:
         _recent.append(public)
     socketio.emit("attack", public)
+    return public
 
 
 def stats_snapshot() -> dict:
@@ -202,23 +222,24 @@ def stats_snapshot() -> dict:
     return _stats.snapshot(password_label=_privacy.password_label())
 
 
-def queue_record(record: dict) -> None:
+def queue_record(record: dict) -> dict | None:
     """Publish immediately when possible, otherwise resolve geodata off-thread.
 
     Records are normalised first (see :func:`dashboard.records.normalize_record`),
     so malformed or oversized fields from the log never reach the browsers.
+    Returns the published public record, or ``None`` while it awaits geodata.
     """
     record = normalize_record(record)
     located = has_coordinates(record)
     if located or not is_public_ip(record.get("src_ip", "")):
         if not located and not record.get("country"):
             record = {**record, "country": RESERVED_COUNTRY}
-        _publish(record)
-        return
+        return _publish(record)
     try:
         _geo_queue.put_nowait(record)
     except queue.Full:
-        _publish({**record, "country": UNKNOWN_COUNTRY})
+        return _publish({**record, "country": UNKNOWN_COUNTRY})
+    return None
 
 
 def _geo_worker() -> None:
@@ -267,6 +288,37 @@ def seed_demo_history() -> int:
     for record in records:
         queue_record(record)
     return len(records)
+
+
+def publish_scheduled_demo(now: float | None = None) -> int:
+    """Publish the clock-driven demo events due since the last call (poll mode).
+
+    Serverless platforms run several short-lived instances that share no
+    memory, and background threads may not run between requests. Instead of a
+    random drip per process, every instance publishes the same deterministic
+    schedule (one event per ``SEED_DRIP_SECONDS`` slot, see
+    :func:`dashboard.demo.scheduled_attacks`) whenever it handles a request, so
+    whichever instance answers a poll returns the same events with the same
+    ids. The first call back-fills the last ``SEED_SPREAD`` minutes.
+    """
+    now = time.time() if now is None else now
+    window_start = now - settings.seed_spread_minutes * 60
+    with _demo_schedule.lock:
+        start = window_start
+        if _demo_schedule.published_until is not None:
+            start = max(_demo_schedule.published_until, window_start)
+        if now <= start:
+            return 0
+        records = scheduled_attacks(start, now, settings.seed_drip_seconds)
+        _demo_schedule.published_until = now
+        # Published under the lock so concurrent requests keep the buffer in order.
+        for record in records:
+            queue_record(record)
+    return len(records)
+
+
+def _poll_demo() -> bool:
+    return settings.stream_mode == "poll" and _demo_mode()
 
 
 def _demo_worker() -> None:
@@ -326,7 +378,9 @@ def start_background_services() -> None:
         replayed = replay_history()
         socketio.start_background_task(_tail_worker)
         seeded = 0
-        if _demo_mode():
+        if _poll_demo():
+            seeded = publish_scheduled_demo()
+        elif _demo_mode():
             seeded = seed_demo_history()
             socketio.start_background_task(_demo_worker)
         socketio.start_background_task(_stats_worker)
@@ -362,6 +416,8 @@ def _authorization() -> tuple[str | None, str | None]:
 @app.before_request
 def _gate_and_start_services():
     start_background_services()
+    if _poll_demo() and _services_started.is_set():
+        publish_scheduled_demo()
     if not _auth.enabled or request.endpoint in PUBLIC_ENDPOINTS:
         return None
     client = _client_address()
@@ -423,19 +479,37 @@ def config():
         mask_ips=_privacy.mask_ips,
         geo_provider=geo.get_geolocator().provider.name,
         basemap=settings.basemap,
+        stream=settings.stream_mode,
     )
 
 
 @app.get("/api/attacks")
 def attacks():
+    """Newest buffered events, oldest first; ``since`` keeps only later ones.
+
+    ``since`` (ISO 8601) makes polling cheap: a client passes the newest
+    timestamp it has and receives only events at or after it (de-duplicate by
+    ``id``).
+    """
     try:
         limit = int(request.args.get("limit", str(MAX_RECENT)))
     except ValueError:
         return jsonify(error="limit must be an integer"), 400
     limit = max(1, min(limit, MAX_RECENT))
+    since = None
+    if request.args.get("since"):
+        since = parse_timestamp(request.args["since"])
+        if since is None:
+            return jsonify(error="since must be an ISO 8601 timestamp"), 400
     with _recent_lock:
-        values = list(_recent)[-limit:]
-    return jsonify(values)
+        values = list(_recent)
+    if since is not None:
+        values = [
+            record
+            for record in values
+            if (moment := parse_timestamp(record.get("timestamp"))) is not None and moment >= since
+        ]
+    return jsonify(values[-limit:])
 
 
 @app.get("/api/timeline")
@@ -561,36 +635,62 @@ _sim_lock = threading.Lock()
 _last_simulate: dict[str, float] = {}
 
 
-@socketio.on("simulate")
-def on_simulate(data) -> None:
+def simulate(data: object, client: str) -> tuple[dict | None, str | None]:
     """Demo-only: turn a map click into a synthetic attack from that spot.
 
     Every field except the coordinates is generated server-side. Each client
     may launch once per ``SIMULATE_CLIENT_INTERVAL`` seconds, and a global
     token bucket caps the total, so opening many sockets cannot flood the
-    feed either.
+    feed either. Returns ``(public record, None)`` or ``(None, reason)``.
     """
-    if not _demo_mode() or not isinstance(data, dict):
-        return
+    if not _demo_mode():
+        return None, "disabled"
+    if not isinstance(data, dict):
+        return None, "invalid"
     try:
         lat = float(data["lat"])
         lon = float(data["lon"])
     except (KeyError, TypeError, ValueError):
-        return
+        return None, "invalid"
     if not (-85.0 <= lat <= 85.0 and -180.0 <= lon <= 180.0):
-        return
+        return None, "invalid"
     now = time.time()
     with _sim_lock:
-        if now - _last_simulate.get(request.sid, 0.0) < SIMULATE_CLIENT_INTERVAL:
-            return
-        _last_simulate[request.sid] = now
+        if now - _last_simulate.get(client, 0.0) < SIMULATE_CLIENT_INTERVAL:
+            return None, "rate"
+        _last_simulate[client] = now
         if len(_last_simulate) > 512:
-            stale = [sid for sid, stamp in _last_simulate.items() if now - stamp > 60.0]
-            for sid in stale:
-                _last_simulate.pop(sid, None)
+            stale = [key for key, stamp in _last_simulate.items() if now - stamp > 60.0]
+            for key in stale:
+                _last_simulate.pop(key, None)
     if not _simulate_bucket.consume():
-        return
-    queue_record(_next_demo_record(origin={"lat": lat, "lon": lon}))
+        return None, "rate"
+    return queue_record(_next_demo_record(origin={"lat": lat, "lon": lon})), None
+
+
+@socketio.on("simulate")
+def on_simulate(data) -> None:
+    simulate(data, request.sid)
+
+
+@app.post("/api/simulate")
+def simulate_endpoint():
+    """The poll-stream counterpart of the ``simulate`` Socket.IO event.
+
+    Returns the created event, because the next poll may be answered by a
+    serverless instance that did not create it.
+    """
+    record, reason = simulate(request.get_json(silent=True), f"ip:{_client_address()}")
+    if reason == "disabled":
+        abort(404)
+    if reason == "invalid":
+        return jsonify(error="lat must be within -85..85 and lon within -180..180"), 400
+    if reason == "rate":
+        response = jsonify(error="too many simulated launches; slow down")
+        response.status_code = 429
+        response.headers["Retry-After"] = str(math.ceil(SIMULATE_CLIENT_INTERVAL))
+        return response
+    return jsonify(record), 201
 
 
 @socketio.on("disconnect")

@@ -98,3 +98,10 @@ def test_dashboard_refuses_to_start_with_a_bad_value():
     )
     assert result.returncode != 0
     assert "ConfigError: MAX_RECENT must be an integer, got 'lots'" in result.stderr
+
+
+def test_stream_mode_is_validated():
+    assert Settings.from_env({}).stream_mode == "socketio"
+    assert Settings.from_env({"STREAM_MODE": "POLL"}).stream_mode == "poll"
+    with pytest.raises(ConfigError, match="STREAM_MODE"):
+        Settings.from_env({"STREAM_MODE": "carrier-pigeon"})

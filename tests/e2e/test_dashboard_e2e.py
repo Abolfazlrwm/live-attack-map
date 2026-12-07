@@ -108,6 +108,12 @@ def private_offline_server(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
+def poll_server(tmp_path_factory):
+    with _dashboard(tmp_path_factory.mktemp("poll"), STREAM_MODE="poll", SEED_SPREAD="5") as url:
+        yield url
+
+
+@pytest.fixture(scope="module")
 def browser():
     with sync_api.sync_playwright() as playwright:
         channel = os.getenv("E2E_BROWSER_CHANNEL") or None
@@ -308,3 +314,34 @@ def test_fingerprint_and_key_panels_fill_from_the_stream(page):
     assert "SHA256:" in page.locator("#top-keys li .k").first.text_content()
     page.wait_for_selector("#feed .row .cred i.key", timeout=30_000)
     assert _real_problems(page) == []
+
+
+def test_poll_stream_works_without_socket_io(browser, poll_server):
+    # STREAM_MODE=poll (the Vercel entry's default): no Socket.IO session at all,
+    # so it cannot break when requests reach different serverless instances.
+    context, page, _response = _open(browser, poll_server)
+    socket_requests = []
+    page.on(
+        "request",
+        lambda request: (
+            socket_requests.append(request.url) if "/socket.io/" in request.url else None
+        ),
+    )
+    _wait_until_live(page)
+    page.wait_for_function("() => document.querySelectorAll('#feed .row').length > 0")
+    assert page.evaluate("() => document.body.dataset.stream") == "poll"
+    assert page.locator("#stream-source").text_content() == "polling"
+    page.wait_for_function("() => document.querySelectorAll('#top-fingerprints li .v').length > 0")
+
+    page.locator("#map").click(position={"x": 420, "y": 260})
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('#feed .row .cc')]"
+        ".some((el) => el.textContent === 'SIM')",
+        timeout=10_000,
+    )
+    page.wait_for_timeout(2500)  # at least one more poll cycle
+    assert page.locator("#link-label").text_content() == "LINK LIVE"
+    assert socket_requests == []
+    assert page.evaluate("() => window.__cspViolations") == []
+    assert _real_problems(page) == []
+    context.close()

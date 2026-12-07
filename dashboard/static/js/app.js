@@ -2,7 +2,10 @@
  *
  * Socket.IO protocol 2: on every (re)connect the server sends one `history`
  * batch and a `stats` snapshot, then streams `attack` events and throttled
- * `stats` pushes. Counters, top lists and the timeline come from the server's
+ * `stats` pushes. With STREAM_MODE=poll (serverless hosts, where requests of
+ * one session reach different instances) the same handlers are fed by REST
+ * polling of /api/attacks?since=... and /api/stats instead.
+ * Counters, top lists and the timeline come from the server's
  * aggregates (exact totals, not this tab's buffer); the map and the live feed
  * show individual events. Attacker-controlled text is only ever inserted with
  * textContent. Pure rules live in core.js (window.LAM) and are unit-tested.
@@ -605,16 +608,102 @@
     }
   }
 
+  /* ── streams: Socket.IO push, or stateless polling on serverless hosts ── */
+
+  const POLL_MS = 2000;
+  const POLL_HIDDEN_MS = 15000;
+
+  /** Socket.IO protocol 2: `history` + `stats` on connect, then pushes. */
+  function socketStream(handlers) {
+    const socket = io({ auth: { protocol: 2 } });
+    socket.on('connect', handlers.live);
+    socket.on('disconnect', () => handlers.down('down'));
+    socket.on('connect_error', (error) =>
+      handlers.down(error && error.message === 'authentication required' ? 'auth' : 'down'),
+    );
+    socket.on('history', handlers.history);
+    socket.on('attack', handlers.attack);
+    socket.on('stats', handlers.stats);
+    return {
+      simulate(lat, lon) {
+        socket.emit('simulate', { lat, lon });
+      },
+    };
+  }
+
+  /** STREAM_MODE=poll: REST polling, for hosts that route each request to any instance. */
+  function pollStream(handlers) {
+    let since = null;
+    let first = true;
+    let polls = 0;
+    let running = false;
+    let timer = null;
+
+    async function getJson(url) {
+      const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+      if (response.status === 401) throw new Error('authentication required');
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    }
+
+    async function poll() {
+      running = true;
+      try {
+        const url = since ? '/api/attacks?since=' + encodeURIComponent(since) : '/api/attacks';
+        const records = await getJson(url);
+        if (first) {
+          handlers.history(records);
+          first = false;
+        } else {
+          records.forEach(handlers.attack);
+        }
+        since = LAM.latestTimestamp(records, since);
+        if (polls % 2 === 0) handlers.stats(await getJson('/api/stats'));
+        polls += 1;
+        handlers.live();
+      } catch (error) {
+        handlers.down(error && error.message === 'authentication required' ? 'auth' : 'down');
+      } finally {
+        running = false;
+        timer = setTimeout(poll, document.hidden ? POLL_HIDDEN_MS : POLL_MS);
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !running) {
+        clearTimeout(timer);
+        poll();
+      }
+    });
+    poll();
+    return {
+      async simulate(lat, lon) {
+        try {
+          const response = await fetch('/api/simulate', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lat, lon }),
+          });
+          // The next poll may reach another instance: show the event right away.
+          if (response.ok) handlers.attack(await response.json());
+        } catch (error) {
+          // a failed launch is not worth an error toast; the next click retries
+        }
+      },
+    };
+  }
+
   async function boot() {
     const config = await loadConfig();
     applyConfig(config);
     setPressure(0);
 
     const seen = new LAM.BoundedSet(4000);
-    const socket = io({ auth: { protocol: 2 } });
     const bootSplash = $('boot');
     let lostTimer = null;
     let announcedLoss = false;
+    let linkState = 'connecting';
     const dismissBoot = () => {
       if (!bootSplash || bootSplash.classList.contains('gone')) return;
       bootSplash.classList.add('gone');
@@ -622,67 +711,73 @@
     };
     setTimeout(dismissBoot, 5000); // never let the splash outlive the link status
 
-    socket.on('connect', () => {
-      setLink('live');
-      dismissBoot();
-      clearTimeout(lostTimer);
-      if (announcedLoss) toast('Link restored');
-      announcedLoss = false;
-    });
-    socket.on('disconnect', () => {
-      setLink('down');
-      clearTimeout(lostTimer);
-      lostTimer = setTimeout(() => {
-        announcedLoss = true;
-        toast('Link lost — reconnecting…');
-      }, LINK_LOSS_NOTICE_MS);
-    });
-    socket.on('connect_error', (error) => {
-      setLink(error && error.message === 'authentication required' ? 'auth' : 'down');
-      dismissBoot();
-    });
+    const handlers = {
+      live() {
+        if (linkState === 'live') return;
+        linkState = 'live';
+        setLink('live');
+        dismissBoot();
+        clearTimeout(lostTimer);
+        if (announcedLoss) toast('Link restored');
+        announcedLoss = false;
+      },
+      down(state) {
+        dismissBoot();
+        if (linkState === state) return; // polling reports every failed attempt
+        const wasLive = linkState === 'live';
+        linkState = state;
+        setLink(state);
+        if (!wasLive) return;
+        clearTimeout(lostTimer);
+        lostTimer = setTimeout(() => {
+          announcedLoss = true;
+          toast('Link lost — reconnecting…');
+        }, LINK_LOSS_NOTICE_MS);
+      },
+      history(records) {
+        if (!Array.isArray(records)) return;
+        seen.clear();
+        records.forEach((record) => seen.add(LAM.eventKey(record)));
+        if (hold) {
+          holdHistory(records);
+          return;
+        }
+        if (records.length) {
+          feed.replaceChildren();
+          prependRows(records);
+        } else {
+          showFeedPlaceholder();
+        }
+        resetHotspots(records);
+        records.slice(-HISTORY_ANIMATIONS).forEach((record, index) => {
+          setTimeout(() => animateAttack(record), index * 250);
+        });
+      },
+      attack(record) {
+        const key = LAM.eventKey(record);
+        if (seen.has(key)) return;
+        seen.add(key);
+        if (hold) {
+          holdRecord(record);
+          return;
+        }
+        animateAttack(record);
+        addHotspot(record);
+        prependRows([record]);
+      },
+      stats: scheduleStats,
+    };
 
-    socket.on('history', (records) => {
-      if (!Array.isArray(records)) return;
-      seen.clear();
-      records.forEach((record) => seen.add(LAM.eventKey(record)));
-      if (hold) {
-        holdHistory(records);
-        return;
-      }
-      if (records.length) {
-        feed.replaceChildren();
-        prependRows(records);
-      } else {
-        showFeedPlaceholder();
-      }
-      resetHotspots(records);
-      records.slice(-HISTORY_ANIMATIONS).forEach((record, index) => {
-        setTimeout(() => animateAttack(record), index * 250);
-      });
-    });
-
-    socket.on('attack', (record) => {
-      const key = LAM.eventKey(record);
-      if (seen.has(key)) return;
-      seen.add(key);
-      if (hold) {
-        holdRecord(record);
-        return;
-      }
-      animateAttack(record);
-      addHotspot(record);
-      prependRows([record]);
-    });
-
-    socket.on('stats', scheduleStats);
+    const stream = config.stream === 'poll' ? pollStream(handlers) : socketStream(handlers);
+    document.body.dataset.stream = config.stream === 'poll' ? 'poll' : 'socketio';
+    setText('stream-source', config.stream === 'poll' ? 'polling' : 'socket.io');
 
     if (config.interactive) {
       document.body.classList.add('interactive');
       map.on('click', (event) => {
         const hint = $('simhint');
         if (hint) hint.classList.add('used');
-        socket.emit('simulate', { lat: event.latlng.lat, lon: event.latlng.lng });
+        stream.simulate(event.latlng.lat, event.latlng.lng);
         toast(
           'SIMULATED LAUNCH · ' +
             event.latlng.lat.toFixed(1) +
