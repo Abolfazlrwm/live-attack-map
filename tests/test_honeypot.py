@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import socket
 import threading
 import time
@@ -14,6 +15,8 @@ from honeypot.server import (
     AttackLog,
     ConnectionLimiter,
     FakeSSHServer,
+    build_parser,
+    configure_logging,
     create_listener,
     ensure_host_key,
     log_attack,
@@ -225,3 +228,43 @@ def test_real_ssh_client_attempts_are_recorded(honeypot):
     assert first["src_ip"] == "127.0.0.1"
     assert first["success"] is False
     assert first["client_version"].startswith("SSH-2.0-paramiko")
+
+
+@pytest.fixture
+def quiet_logging():
+    """Apply the honeypot's logging policy and restore the global state afterwards."""
+    root, paramiko_logger = logging.getLogger(), logging.getLogger("paramiko")
+    saved = (root.level, paramiko_logger.level)
+    configure_logging("INFO")
+    yield
+    root.setLevel(saved[0])
+    paramiko_logger.setLevel(saved[1])
+
+
+def _hang_up_after_banner(port: int, count: int) -> None:
+    """What port scanners and banner grabbers do: read the banner, disconnect."""
+    for _ in range(count):
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as conn:
+            assert conn.recv(64).startswith(b"SSH-2.0-")
+
+
+def test_scanner_hang_ups_do_not_flood_the_error_log(honeypot, quiet_logging, caplog):
+    # Regression: paramiko logged every aborted handshake as an ERROR with a
+    # ~20-line traceback, so a sensor's real errors drowned in scanner noise.
+    port, _log_path = honeypot
+    with caplog.at_level(logging.DEBUG, logger="honeypot"):
+        _hang_up_after_banner(port, 3)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not caplog.records:
+            time.sleep(0.05)
+        time.sleep(0.3)
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+    aborted = [r for r in caplog.records if "ended early" in r.getMessage()]
+    assert aborted, "aborted sessions stay visible at DEBUG, one line each"
+    assert all(record.exc_info is None for record in aborted)
+
+
+def test_log_level_option_is_validated():
+    assert build_parser().parse_args(["--log-level", "debug"]).log_level == "DEBUG"
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--log-level", "chatty"])

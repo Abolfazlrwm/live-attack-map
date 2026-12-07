@@ -38,6 +38,23 @@ MAX_USERNAME_LENGTH = 256
 MAX_PASSWORD_LENGTH = 1024
 MAX_CLIENT_VERSION_LENGTH = 256
 ACCEPT_POLL_SECONDS = 1.0
+LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
+
+
+def configure_logging(level: str = "INFO") -> None:
+    """Log the honeypot's own messages at ``level`` and keep paramiko quiet.
+
+    paramiko reports every client that hangs up during the handshake (port
+    scanners, banner grabbers, broken bots) as an ERROR with a traceback of
+    about twenty lines. On an internet-facing sensor that is most connections,
+    so real errors drowned in noise. Those sessions are still reported, as one
+    DEBUG line each from :func:`handle_client`; paramiko's own output is
+    shown only at ``DEBUG``.
+    """
+    logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger().setLevel(level)
+    paramiko_level = logging.DEBUG if level == "DEBUG" else logging.CRITICAL
+    logging.getLogger("paramiko").setLevel(paramiko_level)
 
 
 def credential_text(value: object, max_length: int) -> str:
@@ -343,6 +360,9 @@ def _serve_client(
     except Exception:
         logger.exception("Unhandled error while serving %s", ip)
     finally:
+        # Normally closed with the transport; this also covers a transport
+        # that could not be set up, which would otherwise leak the socket.
+        conn.close()
         limiter.release(ip)
 
 
@@ -372,12 +392,19 @@ def build_parser() -> argparse.ArgumentParser:
         default=5,
         help="rotated files to keep; the oldest is deleted beyond this",
     )
+    parser.add_argument(
+        "--log-level",
+        type=str.upper,
+        choices=LOG_LEVELS,
+        default="INFO",
+        help="diagnostic output (DEBUG also shows each aborted handshake)",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    configure_logging(args.log_level)
     if args.max_log_mb < 0:
         raise SystemExit("--max-log-mb must be >= 0")
 
