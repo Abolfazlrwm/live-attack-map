@@ -77,10 +77,11 @@ def test_exported_text_never_starts_a_formula(value):
     safe = spreadsheet_safe(value)
     assert not safe.startswith(FORMULA_PREFIXES)
     assert safe in (value, "'" + value)
+    escaped = spreadsheet_safe(value.replace("\x00", "\\x00"))  # what the export writes
     # The CSV cell round-trips to exactly that text.
     body = to_csv([{"username": value}], ("username",))
     rows = list(csv.reader(io.StringIO(body, newline="")))
-    assert rows[1] == [safe]
+    assert rows[1] == [escaped]
 
 
 @given(st.text(max_size=200))

@@ -56,7 +56,10 @@ def _cell(value: object) -> object:
         return "true" if value else "false"
     if isinstance(value, (int, float)):
         return value
-    return spreadsheet_safe(str(value))
+    # SSH credentials may contain NUL. Python 3.10's csv module cannot write it at
+    # all (one such attempt made every CSV export fail), and spreadsheets truncate
+    # at it; write it as the same \x00 escape the honeypot uses for raw bytes.
+    return spreadsheet_safe(str(value).replace("\x00", "\\x00"))
 
 
 def to_csv(records: Iterable[dict], fields: Sequence[str] = EXPORT_FIELDS) -> str:
