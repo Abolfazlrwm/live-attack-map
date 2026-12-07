@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Only fixed event markers go to Loki; there is no Docker socket mount or container-wide
   discovery. Grafana needs an operator-supplied bootstrap secret. See the migration notes
   in [the operations guide](docs/OPERATIONS.md#monitoring) before upgrading.
+- The monitoring collector follows an attack log that is created after it starts, as on
+  every fresh install, or re-created during rotation. A static Alloy target missing at
+  start-up was skipped for good, so Loki received nothing until the collector was
+  restarted. The honeypot now also creates the empty log as soon as it starts.
 
 ## [2.2.0] - 2026-12-06
 

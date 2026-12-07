@@ -119,7 +119,9 @@ no outbound request at all. Fonts, scripts and map data are served by the dashbo
    `Sensor availability = 1` means Prometheus successfully scraped `dashboard:8080/metrics`.
    In Explore, `{job="honeypot"}` in Loki now returns fixed markers at observation time,
    not raw events or precise sensor timestamps. The collector tails new lines on first
-   start and persists its offsets in `alloy-data`. Use Prometheus for attempt counts.
+   start and persists its offsets in `alloy-data`. It re-checks the log path every five
+   seconds, so a log that is created after the collector starts, or re-created after
+   rotation, is still followed. Use Prometheus for attempt counts.
 
 **Upgrade from the Promtail stack:** stop the old Promtail container before starting
 Alloy. Otherwise the old collector can keep forwarding raw data. If the old monitoring
