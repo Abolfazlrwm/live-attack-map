@@ -286,7 +286,9 @@ def test_hold_parks_events_and_resume_shows_them(page):
     frozen = page.locator("#feed .row").first.text_content()
     total_at_hold = int(page.locator("#total").text_content().replace(",", ""))
     page.wait_for_function(
-        f"() => Number(document.getElementById('total').textContent.replace(/,/g, '')) >= {total_at_hold + 2}",
+        "(floor) => Number(document.getElementById('total').textContent.replace(/,/g, ''))"
+        " >= floor",
+        arg=total_at_hold + 2,
         timeout=20_000,
     )
     assert page.locator("#feed .row").first.text_content() == frozen  # still frozen
