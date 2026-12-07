@@ -1,4 +1,6 @@
-FROM python:3.15-slim
+# Pinned by digest (multi-arch index): a re-pushed tag cannot change the base of a
+# release build. Dependabot proposes digest updates.
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
