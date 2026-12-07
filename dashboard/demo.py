@@ -210,6 +210,41 @@ def generate_history(
     return [record for _moment, record in stamped]
 
 
+#: Seed of the clock-driven demo schedule used by stateless (serverless) hosts.
+SCHEDULE_SEED = "live-attack-map/demo-schedule/v1"
+
+
+def scheduled_attack(slot: int, slot_seconds: float, *, seed: str = SCHEDULE_SEED) -> dict:
+    """The synthetic attack of time slot ``slot``: identical in every process.
+
+    Time is cut into slots of ``slot_seconds``; each slot holds exactly one
+    event at a pseudo-random offset. The generator is seeded with the slot
+    number only (``random.Random`` seeds strings through SHA-512, independent
+    of ``PYTHONHASHSEED``), so separate serverless instances that never talk
+    to each other publish the same events with the same content and time.
+    """
+    rng = random.Random(f"{seed}:{slot}")  # noqa: S311 - reproducible demo data, not secrecy
+    record = make_attack(rng)
+    moment = (slot + rng.random()) * slot_seconds
+    record["timestamp"] = datetime.fromtimestamp(moment, tz=timezone.utc).isoformat()
+    return record
+
+
+def scheduled_attacks(
+    start: float, end: float, slot_seconds: float, *, seed: str = SCHEDULE_SEED
+) -> list[dict]:
+    """Scheduled events with ``start < time <= end`` (Unix seconds), oldest first."""
+    if slot_seconds <= 0:
+        raise ValueError("slot_seconds must be positive")
+    records = []
+    for slot in range(int(start // slot_seconds), int(end // slot_seconds) + 1):
+        record = scheduled_attack(slot, slot_seconds, seed=seed)
+        moment = datetime.fromisoformat(record["timestamp"]).timestamp()
+        if start < moment <= end:
+            records.append(record)
+    return records
+
+
 def seed_attacks(count: int = 60, log_path: Path = DEFAULT_LOG, spread_minutes: int = 0) -> int:
     """Append demo records to ``log_path`` and return the number written.
 

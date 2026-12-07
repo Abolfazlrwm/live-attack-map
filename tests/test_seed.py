@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import random
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from dashboard.demo import generate_history
+from dashboard.demo import generate_history, scheduled_attacks
 from tools.seed import make_attack, random_ip, seed_attacks
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -105,3 +106,33 @@ def test_demo_traffic_includes_fingerprints_and_key_attempts():
     for record in records:
         by_client.setdefault(record["client_version"], set()).add(record["hassh"])
     assert all(len(values) == 1 for values in by_client.values())
+
+
+def test_demo_schedule_is_identical_in_every_process():
+    # Serverless instances share nothing: the same window must yield the same events.
+    start, end = 1_796_000_000.0, 1_796_000_000.0 + 600
+    first = scheduled_attacks(start, end, 5.0)
+    second = scheduled_attacks(start, end, 5.0)
+    assert first == second
+    assert 119 <= len(first) <= 121  # one event per 5-second slot
+    stamps = [datetime.fromisoformat(record["timestamp"]).timestamp() for record in first]
+    assert stamps == sorted(stamps)
+    assert all(start < stamp <= end for stamp in stamps)
+    assert all(record["demo"] is True for record in first)
+    # Consecutive windows neither drop nor repeat an event.
+    middle = start + 301.7
+    assert scheduled_attacks(start, middle, 5.0) + scheduled_attacks(middle, end, 5.0) == first
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import json; from dashboard.demo import scheduled_attacks;"
+            f"print(json.dumps(scheduled_attacks({start}, {end}, 5.0)))",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PYTHONHASHSEED": "12345"},
+    )
+    assert json.loads(result.stdout) == first  # another process, another hash seed
