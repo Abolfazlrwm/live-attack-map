@@ -81,10 +81,11 @@ cd live-attack-map
 docker compose up --build
 ```
 
-Open **http://localhost:8080**. The honeypot listens on port **2222**. The checked-in
-Compose file sets `SEED_DEMO=1`, so the map also shows synthetic events (badged
-**DEMO DATA**); remove that line for a real deployment. Demo traffic is never written
-to `logs/attacks.jsonl`.
+Open **http://localhost:8080**. The Compose quick start publishes both ports on loopback
+only, hides passwords, masks source addresses and enables demo events. Set `SEED_DEMO=0`
+for real-only data. To accept SSH connections from outside this host, explicitly set
+`HONEYPOT_BIND_IP` to the sensor interface address. These are Compose defaults; direct
+Python and wheel installs still use the application defaults in the table below.
 
 ### Manual — Linux / macOS
 
@@ -227,15 +228,22 @@ reference: [docs/API.md](docs/API.md).
 
 ## Monitoring
 
+The optional stack includes a provisioned **Live Attack Map → Sensor health** dashboard:
+scrape availability, viewer count, lookup backlog, and attempts per minute split by
+sensor and demo. Grafana and Prometheus bind only to localhost; Loki and node-exporter
+have no published ports. Alloy sends Loki **one fixed marker per observed log line**,
+not its fields. It needs no Docker socket.
+
+Set `GRAFANA_PASSWORD_FILE` to an absolute path to a private file containing your chosen
+Grafana admin password, outside the checkout. Then start the two Compose files together:
+
 ```bash
-docker compose up -d                                         # dashboard exposes /metrics
-docker compose -f docker-compose.monitoring.yml up -d        # Prometheus, Grafana, Loki
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --build
 ```
 
-Grafana runs on **http://localhost:3000** (`admin` / `change-me` — change it before
-exposing it). Prometheus scrapes node-exporter and the dashboard's
-`live_attack_map_*` metrics (events by origin, unique sources, geolocation outcomes,
-queue depth, connected clients); Promtail ships the attack log into Loki.
+Open **http://localhost:3000**. If upgrading an existing install, first read the
+[monitoring migration notes](docs/OPERATIONS.md#monitoring): existing Grafana passwords
+and data already in Loki are not changed automatically.
 
 ## Development
 

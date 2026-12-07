@@ -15,7 +15,7 @@ For a real deployment, edit the dashboard environment:
       TARGET_LAT: "52.52"
       TARGET_LON: "13.40"
       TARGET_LABEL: Berlin sensor
-      # SEED_DEMO removed: no synthetic traffic in production
+      SEED_DEMO: "0"
       DASHBOARD_USERNAME: analyst
       DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD}   # from an .env file, never committed
       SECRET_KEY: ${SECRET_KEY}
@@ -25,8 +25,9 @@ For a real deployment, edit the dashboard environment:
       METRICS_ENABLED: "1"
 ```
 
-and bind the dashboard to localhost so only the reverse proxy reaches it:
-`ports: ["127.0.0.1:8080:8080"]`.
+The dashboard is already published only on loopback. The SSH listener also defaults
+to loopback in Compose: set `HONEYPOT_BIND_IP` to the intended sensor address only
+when you want external connections. Non-Compose installations have different defaults.
 
 ### Exposing the honeypot on port 22
 
@@ -103,11 +104,34 @@ no outbound request at all. Fonts, scripts and map data are served by the dashbo
 
 ## Monitoring
 
-`docker compose -f docker-compose.monitoring.yml up -d` starts Prometheus, Grafana,
-Loki, Promtail and node-exporter next to the main stack. Prometheus scrapes the
-dashboard at `host.docker.internal:8080/metrics` (`METRICS_ENABLED=1`). If the
-dashboard requires a login, add the same credentials to the `live-attack-map` job in
-`monitoring/prometheus.yml`:
+1. Put a strong, unique Grafana admin password in a file **outside the checkout**.
+   Set `GRAFANA_PASSWORD_FILE` to its absolute host path. The file is mounted only
+   into Grafana as a Compose secret; the container user must be able to read it.
+   Restrict its parent directory and use a suitable read ACL rather than making it public.
+2. Start the overlay in the **same project** as the dashboard. Keep the original project
+   name if upgrading so that the existing named volumes remain attached:
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d --build
+   ```
+
+3. Sign in to `http://localhost:3000` as `admin`. Under **Live Attack Map → Sensor health**,
+   `Sensor availability = 1` means Prometheus successfully scraped `dashboard:8080/metrics`.
+   In Explore, `{job="honeypot"}` in Loki now returns fixed markers at observation time,
+   not raw events or precise sensor timestamps. The collector tails new lines on first
+   start and persists its offsets in `alloy-data`. Use Prometheus for attempt counts.
+
+**Upgrade from the Promtail stack:** stop the old Promtail container before starting
+Alloy. Otherwise the old collector can keep forwarding raw data. If the old monitoring
+services were launched in a *different* project, stop them and plan volume reuse before
+starting the overlay; do not use `down -v`. The new collector neither backfills historical
+lines nor purges Loki. Previously shipped secrets may still exist in Loki and its backups.
+**Rotate an existing Grafana admin password via Grafana**: the bootstrap secret applies
+to a fresh database; changing the file does not change an existing login.
+
+Prometheus is on localhost:9090; Loki and node-exporter have no published ports.
+If the dashboard requires a login, mount its password file read-only into Prometheus
+and configure the `live-attack-map` scrape job:
 
 ```yaml
     basic_auth:

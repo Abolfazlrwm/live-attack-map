@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Compose now publishes the sensor and dashboard on loopback by default, with password
+  display disabled and source IPs masked. Configure `HONEYPOT_BIND_IP` for remote collection.
+- Monitoring now provisions a sensor-health dashboard and replaces Promtail with Alloy.
+  Only fixed event markers go to Loki; there is no Docker socket mount or container-wide
+  discovery. Grafana needs an operator-supplied bootstrap secret. See the migration notes
+  in [the operations guide](docs/OPERATIONS.md#monitoring) before upgrading.
+
 ## [2.2.0] - 2026-12-06
 
 A hardening release built on the unreleased dashboard redesign. Defects found in the
