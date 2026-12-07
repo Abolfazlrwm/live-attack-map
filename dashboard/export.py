@@ -2,11 +2,12 @@
 
 Exports contain the same redacted public view the live stream carries. CSV
 cells that a spreadsheet would evaluate as a formula (``=HYPERLINK(...)``,
-``+cmd|...``, ``@SUM(...)``, leading tab or carriage return) are prefixed with
-an apostrophe, following OWASP's CSV-injection guidance: usernames, passwords
-and client banners are attacker-controlled, and analysts open these files in
-Excel or LibreOffice. Numbers stay numeric, so negative coordinates are not
-altered.
+``+cmd|...``, ``@SUM(...)``, a leading tab, carriage return or line feed, and
+the full-width forms U+FF1D/U+FF0B/U+FF0D/U+FF20 that some spreadsheets
+normalise) are prefixed with an apostrophe, following OWASP's CSV-injection
+guidance: usernames, passwords and client banners are attacker-controlled, and
+analysts open these files in Excel or LibreOffice. Numbers stay numeric, so
+negative coordinates are not altered.
 """
 
 from __future__ import annotations
@@ -38,7 +39,8 @@ EXPORT_FIELDS: tuple[str, ...] = (
     "key_type",
     "key_fingerprint",
 )
-FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+#: OWASP CSV Injection list, including line feed and the full-width variants.
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")
 FORMATS = ("csv", "json")
 
 

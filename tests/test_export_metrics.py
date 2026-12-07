@@ -32,10 +32,28 @@ def _record(**fields):
 
 @pytest.mark.parametrize(
     "payload",
-    ['=HYPERLINK("http://x")', "+cmd|' /C calc'!A0", "-2+3", "@SUM(A1)", "\tx", "\rx"],
+    [
+        '=HYPERLINK("http://x")',
+        "+cmd|' /C calc'!A0",
+        "-2+3",
+        "@SUM(A1)",
+        "\tx",
+        "\rx",
+        # Missing before 2.3.0 (OWASP list): line feed and full-width variants.
+        "\n=1+1",
+        "\uff1dHYPERLINK(1)",
+        "\uff0bcmd",
+        "\uff0d1+1",
+        "\uff20SUM(A1)",
+    ],
 )
 def test_formula_prefixes_are_neutralised(payload):
     assert spreadsheet_safe(payload) == "'" + payload
+
+
+def test_csv_cell_starting_with_a_line_feed_is_neutralised():
+    body = to_csv([{"password": "\n=HYPERLINK(1)"}], ("password",))
+    assert list(csv.reader(io.StringIO(body)))[1] == ["'\n=HYPERLINK(1)"]
 
 
 def test_csv_keeps_numbers_numeric_and_quotes_correctly():
