@@ -430,3 +430,25 @@ def test_stats_worker_pushes_snapshots(monkeypatch):
     with pytest.raises(_StopLoop):
         app_module._stats_worker()
     assert pushed == ["stats"]
+
+
+def test_tooling_indicators_flow_to_stats_and_export():
+    fingerprint = "0123456789abcdef0123456789abcdef"
+    key = "SHA256:" + "Q" * 43
+    app_module.queue_record(
+        _record(auth_method="password", hassh=fingerprint, client_version="SSH-2.0-Go")
+    )
+    key_attempt = _record(
+        auth_method="publickey", hassh=fingerprint, key_type="ssh-ed25519", key_fingerprint=key
+    )
+    del key_attempt["password"]
+    app_module.queue_record(key_attempt)
+
+    top = app.test_client().get("/api/stats").get_json()["top"]
+    assert top["fingerprints"] == [{"key": fingerprint, "count": 2, "client": "SSH-2.0-Go"}]
+    assert top["keys"] == [{"key": key, "count": 1, "type": "ssh-ed25519"}]
+
+    csv_text = app.test_client().get("/api/export?format=csv").get_data(as_text=True)
+    header, *rows = csv_text.splitlines()
+    assert header.endswith("auth_method,hassh,key_type,key_fingerprint")
+    assert rows[-1].endswith(f"publickey,{fingerprint},ssh-ed25519,{key}")

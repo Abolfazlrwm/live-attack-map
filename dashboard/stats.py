@@ -12,7 +12,9 @@ history plus live traffic), in bounded memory:
   attacker-chosen usernames or passwords cannot grow memory without bound;
 * an exact unique-source count up to ``max_unique_sources`` addresses;
 * a count of distinct real countries: placeholder labels such as "Unknown" or
-  "Private / reserved" appear in the top list but are not countries.
+  "Private / reserved" appear in the top list but are not countries;
+* top client fingerprints (HASSH) with the banner last seen for each, and top
+  public keys offered by attackers with their key type.
 """
 
 from __future__ import annotations
@@ -60,6 +62,9 @@ class TopCounter:
     def __len__(self) -> int:
         return len(self._counts)
 
+    def __contains__(self, key: object) -> bool:
+        return key in self._counts
+
 
 def _minute_label(minute: int) -> str:
     return datetime.fromtimestamp(minute * 60, tz=timezone.utc).strftime("%H:%M")
@@ -67,6 +72,9 @@ def _minute_label(minute: int) -> str:
 
 class AttackStats:
     """Thread-safe aggregates over every published attack event."""
+
+    #: Distinct fingerprints and keys tracked (with one label each).
+    MAX_INDICATORS = 1000
 
     def __init__(
         self,
@@ -96,6 +104,12 @@ class AttackStats:
             self._usernames = TopCounter(self.max_keys)
             self._passwords = TopCounter(self.max_keys)
             self._clients = TopCounter(1000)
+            self._fingerprints = TopCounter(self.MAX_INDICATORS)
+            self._keys = TopCounter(self.MAX_INDICATORS)
+            # Display context per indicator: the banner seen with a HASSH,
+            # the algorithm of a key. Pruned together with the counters.
+            self._fingerprint_clients: dict[str, str] = {}
+            self._key_types: dict[str, str] = {}
 
     def _event_time(self, value: object, now: float) -> float:
         parsed = parse_timestamp(value)
@@ -143,8 +157,27 @@ class AttackStats:
             client = record.get("client_version")
             if client:
                 self._clients.add(client)
+            self._add_indicator(
+                self._fingerprints, self._fingerprint_clients, record.get("hassh"), client
+            )
+            self._add_indicator(
+                self._keys, self._key_types, record.get("key_fingerprint"), record.get("key_type")
+            )
             self._prune(now)
             self.version += 1
+
+    @staticmethod
+    def _add_indicator(
+        counter: TopCounter, labels: dict[str, str], key: object, label: object
+    ) -> None:
+        if not isinstance(key, str) or not key:
+            return
+        counter.add(key)
+        if isinstance(label, str) and label:
+            labels[key] = label
+        if len(labels) > counter.max_keys:
+            for stale in [name for name in labels if name not in counter]:
+                del labels[stale]
 
     def _last_window(self, now: float) -> int:
         return sum(
@@ -191,6 +224,14 @@ class AttackStats:
                 "usernames": rows(self._usernames),
                 "passwords": rows(self._passwords, password_label) if password_label else [],
                 "clients": rows(self._clients),
+                "fingerprints": [
+                    {"key": key, "count": count, "client": self._fingerprint_clients.get(key, "")}
+                    for key, count in self._fingerprints.top(top_n)
+                ],
+                "keys": [
+                    {"key": key, "count": count, "type": self._key_types.get(key, "")}
+                    for key, count in self._keys.top(top_n)
+                ],
             }
             return {
                 "total": self.total,

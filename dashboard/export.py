@@ -32,6 +32,11 @@ EXPORT_FIELDS: tuple[str, ...] = (
     "org",
     "demo",
     "id",
+    # Added in 2.3.0; appended so existing CSV column positions are unchanged.
+    "auth_method",
+    "hassh",
+    "key_type",
+    "key_fingerprint",
 )
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 FORMATS = ("csv", "json")

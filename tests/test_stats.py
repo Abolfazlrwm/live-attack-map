@@ -135,3 +135,31 @@ def test_country_total_counts_real_countries_only():
     # The top list still shows where unlocated events come from.
     keys = {row["key"] for row in snapshot["top"]["countries"]}
     assert {"Unknown", "Private / reserved", "Chile", "Peru"} <= keys
+
+
+def test_fingerprints_and_offered_keys_are_ranked_with_context():
+    stats = AttackStats(clock=Clock())
+    go, libssh = "a" * 32, "b" * 32
+    for _ in range(3):
+        stats.add(_at(1, hassh=go, client_version="SSH-2.0-Go"))
+    stats.add(_at(1, hassh=libssh, client_version="SSH-2.0-libssh_0.9.6"))
+    stats.add(_at(1, key_fingerprint="SHA256:k1", key_type="ssh-rsa"))
+    stats.add(_at(1, key_fingerprint="SHA256:k1", key_type="ssh-rsa"))
+    stats.add(_at(1))  # neither indicator
+
+    top = stats.snapshot()["top"]
+    assert top["fingerprints"] == [
+        {"key": go, "count": 3, "client": "SSH-2.0-Go"},
+        {"key": libssh, "count": 1, "client": "SSH-2.0-libssh_0.9.6"},
+    ]
+    assert top["keys"] == [{"key": "SHA256:k1", "count": 2, "type": "ssh-rsa"}]
+
+
+def test_indicator_labels_stay_bounded():
+    stats = AttackStats(clock=Clock())
+    stats.MAX_INDICATORS = 8
+    stats.reset()
+    for index in range(100):
+        stats.add(_at(1, hassh=f"{index:032x}", client_version=f"SSH-2.0-bot{index}"))
+    assert len(stats._fingerprints) <= 8
+    assert len(stats._fingerprint_clients) <= 9

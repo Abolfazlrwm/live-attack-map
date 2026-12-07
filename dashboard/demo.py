@@ -13,6 +13,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import ipaddress
 import json
 import random
@@ -89,6 +91,31 @@ CLIENT_VERSIONS = [
     "SSH-2.0-PuTTY_Release_0.80",
 ]
 DEFAULT_LOG = Path("logs/attacks.jsonl")
+#: Share of demo attempts that offer a public key instead of a password.
+PUBLICKEY_SHARE = 0.15
+
+
+def _demo_hassh(client_version: str) -> str:
+    """A stable, clearly synthetic HASSH value per demo client banner.
+
+    Derived from the banner text, so it is *not* the real fingerprint of the
+    named tool; it only gives the demo a realistic fingerprint distribution.
+    """
+    return hashlib.md5(f"demo:{client_version}".encode(), usedforsecurity=False).hexdigest()
+
+
+def _demo_key_fingerprint(seed: str) -> str:
+    digest = hashlib.sha256(f"demo-key:{seed}".encode()).digest()
+    return "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
+
+
+#: A few synthetic "botnet keys" (type, fingerprint) that demo bots offer.
+DEMO_KEYS = [
+    ("ssh-rsa", _demo_key_fingerprint("rsa-1")),
+    ("ssh-rsa", _demo_key_fingerprint("rsa-2")),
+    ("ssh-ed25519", _demo_key_fingerprint("ed25519-1")),
+    ("ecdsa-sha2-nistp256", _demo_key_fingerprint("ecdsa-1")),
+]
 
 
 def random_ip(rng: random.Random | None = None) -> str:
@@ -119,14 +146,17 @@ def make_attack(rng: random.Random | None = None, origin: dict | None = None) ->
     """
     rng = rng or random
     city = rng.choice(CITIES)
+    client_version = rng.choice(CLIENT_VERSIONS)
     record = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "src_ip": random_ip(rng),
         "src_port": rng.randint(1024, 65535),
         "username": rng.choice(USERNAMES),
+        "auth_method": "password",
         "password": rng.choice(PASSWORDS),
         "success": False,
-        "client_version": rng.choice(CLIENT_VERSIONS),
+        "client_version": client_version,
+        "hassh": _demo_hassh(client_version),
         "country": city["country"],
         "country_code": city["country_code"],
         "city": city["city"],
@@ -134,6 +164,12 @@ def make_attack(rng: random.Random | None = None, origin: dict | None = None) ->
         "lon": city["lon"],
         "demo": True,
     }
+    if rng.random() < PUBLICKEY_SHARE:
+        key_type, fingerprint = rng.choice(DEMO_KEYS)
+        del record["password"]
+        record.update(
+            {"auth_method": "publickey", "key_type": key_type, "key_fingerprint": fingerprint}
+        )
     if origin is not None:
         record.update(
             {
