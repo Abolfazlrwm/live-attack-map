@@ -255,10 +255,56 @@ def test_offline_private_mode_makes_no_third_party_requests(browser, private_off
     )
     assert external == []
     assert page.locator("#passwords-panel").is_hidden()
-    assert page.locator("#feed .row .cred i").count() == 0  # no password reaches the DOM
+    # No password reaches the DOM (offered public keys are not secrets and stay visible).
+    assert page.locator("#feed .row .cred i:not(.key)").count() == 0
     assert page.locator("#feed .row .ip").first.text_content().endswith("/24")
     screenshot_dir = os.getenv("E2E_SCREENSHOT_DIR")
     if screenshot_dir:
         page.wait_for_timeout(2500)
         page.screenshot(path=str(Path(screenshot_dir) / "dashboard-offline.png"))
     context.close()
+
+
+def test_origin_hotspots_persist_on_the_map(page):
+    _wait_until_live(page)
+    page.wait_for_function(
+        "() => document.querySelectorAll('path.hotspot').length > 0", timeout=20_000
+    )
+    hotspot = page.locator("path.hotspot").first
+    hotspot.hover(force=True)
+    tooltip = page.locator(".leaflet-tooltip").filter(has_text="attempt")
+    tooltip.first.wait_for(timeout=5_000)
+    assert "attempt" in tooltip.first.text_content()
+    assert _real_problems(page) == []
+
+
+def test_hold_parks_events_and_resume_shows_them(page):
+    # Regression: events that arrived during HOLD were dropped from the feed for good.
+    _wait_until_live(page)
+    page.wait_for_function("() => document.querySelectorAll('#feed .row').length > 0")
+    page.locator("#hold").click()
+    frozen = page.locator("#feed .row").first.text_content()
+    # The button counts the events parked while held (demo traffic keeps arriving).
+    page.wait_for_function(
+        "() => Number(document.getElementById('hold').textContent.split('·')[1]) >= 2",
+        timeout=20_000,
+    )
+    assert page.locator("#feed .row").first.text_content() == frozen  # still frozen
+
+    page.locator("#hold").click()  # RESUME
+    page.locator(".toast", has_text="Resumed").wait_for(timeout=5_000)
+    assert page.locator("#feed .row").first.text_content() != frozen
+    assert page.locator("#hold").text_content() == "HOLD"
+
+
+def test_fingerprint_and_key_panels_fill_from_the_stream(page):
+    _wait_until_live(page)
+    page.wait_for_function(
+        "() => document.querySelectorAll('#top-fingerprints li .v').length > 0", timeout=20_000
+    )
+    label = page.locator("#top-fingerprints li .k").first.text_content()
+    assert "…" in label  # short HASSH, full value in the tooltip
+    page.wait_for_selector("#keys-panel:not([hidden]) #top-keys li .v", timeout=30_000)
+    assert "SHA256:" in page.locator("#top-keys li .k").first.text_content()
+    page.wait_for_selector("#feed .row .cred i.key", timeout=30_000)
+    assert _real_problems(page) == []

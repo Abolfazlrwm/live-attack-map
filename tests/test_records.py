@@ -70,3 +70,28 @@ def test_extra_fields_are_kept_within_bounds():
     assert "nested" not in record
     assert "target" not in record
     assert "id" not in record
+
+
+HASSH = "ec7378c1a92f5a8dde7e8b7a1ddf33d1"
+KEY = "SHA256:" + "A" * 43
+
+
+def test_tooling_indicators_are_kept_only_in_their_documented_shape():
+    kept = normalize_record(
+        {
+            "auth_method": "publickey",
+            "hassh": HASSH,
+            "key_type": "ssh-ed25519",
+            "key_fingerprint": KEY,
+        }
+    )
+    assert kept == {
+        "auth_method": "publickey",
+        "hassh": HASSH,
+        "key_type": "ssh-ed25519",
+        "key_fingerprint": KEY,
+    }
+    for bad in (HASSH.upper(), HASSH[:-1], "<script>" + HASSH[8:], 42):
+        assert "hassh" not in normalize_record({"hassh": bad})
+    for bad in ("MD5:aa:bb", KEY + "=", "SHA256:" + "!" * 43):
+        assert "key_fingerprint" not in normalize_record({"key_fingerprint": bad})

@@ -17,6 +17,7 @@
   const FEED_LIMIT = 40;
   const MAX_BEAMS = 40;
   const MAX_FLIGHTS = 24;
+  const MAX_HOTSPOTS = 400;
   const HISTORY_ANIMATIONS = 6;
   const FLIGHT_MS = 1440;
   const BEAM_LINGER_MS = 4000;
@@ -208,6 +209,52 @@
     requestFrame();
   }
 
+  /* ── origin hotspots: where attacks came from, not only the last 4 seconds ─ */
+
+  // One marker per origin (≈ city), sized by its attempt count. The newest
+  // MAX_HOTSPOTS origins are kept; a reconnect rebuilds them from history.
+  const hotspots = new Map();
+  const hotspotLayer = L.layerGroup().addTo(map);
+
+  function addHotspot(record) {
+    const point = LAM.coordinates(record);
+    if (!point) return;
+    const key = LAM.hotspotKey(point);
+    let spot = hotspots.get(key);
+    if (spot) {
+      hotspots.delete(key); // re-insert: Map order doubles as recency
+    } else {
+      const label = document.createElement('span');
+      const marker = L.circleMarker(point, {
+        radius: LAM.hotspotRadius(1),
+        color: EMBER,
+        weight: 1,
+        opacity: 0.7,
+        fillColor: EMBER,
+        fillOpacity: 0.28,
+        className: 'hotspot',
+      });
+      marker.bindTooltip(label, { direction: 'top', offset: [0, -4] });
+      spot = { marker, label, count: 0, place: LAM.placeLabel(record) };
+      hotspotLayer.addLayer(marker);
+    }
+    spot.count += 1;
+    spot.marker.setRadius(LAM.hotspotRadius(spot.count));
+    spot.label.textContent = `${spot.place} · ${LAM.formatCount(spot.count)} attempt${spot.count === 1 ? '' : 's'}`;
+    hotspots.set(key, spot);
+    while (hotspots.size > MAX_HOTSPOTS) {
+      const [oldest, stale] = hotspots.entries().next().value;
+      hotspotLayer.removeLayer(stale.marker);
+      hotspots.delete(oldest);
+    }
+  }
+
+  function resetHotspots(records) {
+    hotspotLayer.clearLayers();
+    hotspots.clear();
+    records.forEach(addHotspot);
+  }
+
   /* ── live feed ──────────────────────────────────────────────────────── */
 
   const feed = $('feed');
@@ -239,13 +286,18 @@
     const user = document.createElement('b');
     user.textContent = String(record.username || 'unknown');
     cred.append(user);
-    const password = LAM.passwordText(record);
-    if (password !== null) {
-      const secret = document.createElement('i');
-      secret.textContent = password;
-      cred.append(document.createTextNode(':'), secret);
+    const secret = LAM.secretText(record);
+    if (secret !== null) {
+      const value = document.createElement('i');
+      value.textContent = secret;
+      if (record.auth_method === 'publickey') {
+        value.className = 'key';
+        value.title = String(record.key_fingerprint || '');
+      }
+      cred.append(document.createTextNode(':'), value);
     }
-    if (record.client_version) cred.title = String(record.client_version);
+    const client = [record.client_version, record.hassh && 'HASSH ' + record.hassh];
+    if (client.some(Boolean)) cred.title = client.filter(Boolean).map(String).join('\n');
     row.append(time, ip, cc, cred);
     return row;
   }
@@ -311,7 +363,7 @@
       if (settings.hot && index === 0 && rows.length > 1 && rows[0].count > rows[1].count) {
         item.className = 'hot';
       }
-      const label = settings.label ? settings.label(row.key) : LAM.keyLabel(row.key);
+      const label = settings.label ? settings.label(row.key, row) : LAM.keyLabel(row.key);
       const name = document.createElement('span');
       name.className = 'k';
       name.textContent = label;
@@ -410,6 +462,16 @@
     fillList('top-users', snapshot.top.usernames, snapshot.total);
     if (showPasswords) fillList('top-passwords', snapshot.top.passwords, snapshot.total);
     fillList('top-clients', snapshot.top.clients, snapshot.total, { label: LAM.clientLabel });
+    fillList('top-fingerprints', snapshot.top.fingerprints, snapshot.total, {
+      label: (key, row) => LAM.fingerprintLabel(key, row.client),
+    });
+    const keys = snapshot.top.keys || [];
+    $('keys-panel').hidden = keys.length === 0;
+    if (keys.length) {
+      fillList('top-keys', keys, snapshot.total, {
+        label: (key, row) => LAM.offeredKeyLabel(key, row.type),
+      });
+    }
     updateTimeline(snapshot.timeline);
   }
 
@@ -434,12 +496,59 @@
   }
 
   const holdButton = $('hold');
+  // While on HOLD the stream keeps arriving: the newest FEED_LIMIT events are
+  // parked here (a reconnect's history replaces them) and shown on RESUME.
+  const held = { records: [], history: null, missed: 0 };
+
   function setHold(next) {
     hold = next;
     holdButton.classList.toggle('active', hold);
     holdButton.setAttribute('aria-pressed', String(hold));
-    holdButton.textContent = hold ? 'RESUME' : 'HOLD';
+    if (!hold) releaseHeld();
+    showHeldCount();
   }
+
+  /** "RESUME" while held, with the number of events waiting once any arrive. */
+  function showHeldCount() {
+    if (!hold) {
+      holdButton.textContent = 'HOLD';
+      return;
+    }
+    holdButton.textContent = held.missed ? `RESUME · ${LAM.formatCount(held.missed)}` : 'RESUME';
+  }
+
+  function holdRecord(record) {
+    held.records.push(record);
+    if (held.records.length > FEED_LIMIT) held.records.shift();
+    held.missed += 1;
+    showHeldCount();
+  }
+
+  function holdHistory(records) {
+    held.history = records;
+    held.records = [];
+    held.missed = records.length;
+    showHeldCount();
+  }
+
+  function releaseHeld() {
+    const { history, records, missed } = held;
+    held.history = null;
+    held.records = [];
+    held.missed = 0;
+    if (history) {
+      feed.replaceChildren();
+      if (history.length) prependRows(history);
+      else showFeedPlaceholder();
+      resetHotspots(history);
+    }
+    if (records.length) {
+      prependRows(records);
+      records.forEach(addHotspot);
+    }
+    if (missed && !history) toast(`Resumed · ${LAM.formatCount(missed)} new event${missed === 1 ? '' : 's'}`);
+  }
+
   holdButton.addEventListener('click', () => setHold(!hold));
   document.addEventListener('keydown', (event) => {
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -537,13 +646,17 @@
       if (!Array.isArray(records)) return;
       seen.clear();
       records.forEach((record) => seen.add(LAM.eventKey(record)));
-      if (hold) return;
+      if (hold) {
+        holdHistory(records);
+        return;
+      }
       if (records.length) {
         feed.replaceChildren();
         prependRows(records);
       } else {
         showFeedPlaceholder();
       }
+      resetHotspots(records);
       records.slice(-HISTORY_ANIMATIONS).forEach((record, index) => {
         setTimeout(() => animateAttack(record), index * 250);
       });
@@ -553,8 +666,12 @@
       const key = LAM.eventKey(record);
       if (seen.has(key)) return;
       seen.add(key);
-      if (hold) return;
+      if (hold) {
+        holdRecord(record);
+        return;
+      }
       animateAttack(record);
+      addHotspot(record);
       prependRows([record]);
     });
 

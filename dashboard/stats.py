@@ -10,7 +10,11 @@ history plus live traffic), in bounded memory:
   minute;
 * top-N counters with a hard cap on distinct keys, so a flood of unique,
   attacker-chosen usernames or passwords cannot grow memory without bound;
-* an exact unique-source count up to ``max_unique_sources`` addresses.
+* an exact unique-source count up to ``max_unique_sources`` addresses;
+* a count of distinct real countries: placeholder labels such as "Unknown" or
+  "Private / reserved" appear in the top list but are not countries;
+* top client fingerprints (HASSH) with the banner last seen for each, and top
+  public keys offered by attackers with their key type.
 """
 
 from __future__ import annotations
@@ -21,12 +25,14 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-from .records import parse_timestamp
+from .records import UNKNOWN_COUNTRY, is_real_country, parse_timestamp
 
 TIMELINE_MAX_MINUTES = 1440
 RATE_WINDOW_SECONDS = 60
 DEFAULT_TIMELINE_MINUTES = 30
 DEFAULT_TOP_N = 6
+#: Authentication methods counted separately; anything else is "other".
+AUTH_METHODS = ("password", "publickey")
 
 
 class TopCounter:
@@ -58,6 +64,9 @@ class TopCounter:
     def __len__(self) -> int:
         return len(self._counts)
 
+    def __contains__(self, key: object) -> bool:
+        return key in self._counts
+
 
 def _minute_label(minute: int) -> str:
     return datetime.fromtimestamp(minute * 60, tz=timezone.utc).strftime("%H:%M")
@@ -65,6 +74,9 @@ def _minute_label(minute: int) -> str:
 
 class AttackStats:
     """Thread-safe aggregates over every published attack event."""
+
+    #: Distinct fingerprints and keys tracked (with one label each).
+    MAX_INDICATORS = 1000
 
     def __init__(
         self,
@@ -90,9 +102,17 @@ class AttackStats:
             self._sources: set[str] = set()
             self._sources_capped = False
             self._countries = TopCounter(1000)
+            self._real_countries: set[str] = set()
             self._usernames = TopCounter(self.max_keys)
             self._passwords = TopCounter(self.max_keys)
             self._clients = TopCounter(1000)
+            self._methods: dict[str, int] = {}
+            self._fingerprints = TopCounter(self.MAX_INDICATORS)
+            self._keys = TopCounter(self.MAX_INDICATORS)
+            # Display context per indicator: the banner seen with a HASSH,
+            # the algorithm of a key. Pruned together with the counters.
+            self._fingerprint_clients: dict[str, str] = {}
+            self._key_types: dict[str, str] = {}
 
     def _event_time(self, value: object, now: float) -> float:
         parsed = parse_timestamp(value)
@@ -130,15 +150,42 @@ class AttackStats:
                 else:
                     self._sources_capped = True
 
-            self._countries.add(record.get("country") or "Unknown")
+            country = record.get("country") or UNKNOWN_COUNTRY
+            self._countries.add(country)
+            if is_real_country(country) and len(self._real_countries) < 1000:
+                self._real_countries.add(country)
             self._usernames.add(record.get("username") or "")
             if "password" in record:
                 self._passwords.add(record.get("password") or "")
+            method = record.get("auth_method")
+            if method not in AUTH_METHODS:
+                # Records from before 2.3.0 carry no method; they were passwords.
+                method = "password" if "password" in record else "other"
+            self._methods[method] = self._methods.get(method, 0) + 1
             client = record.get("client_version")
             if client:
                 self._clients.add(client)
+            self._add_indicator(
+                self._fingerprints, self._fingerprint_clients, record.get("hassh"), client
+            )
+            self._add_indicator(
+                self._keys, self._key_types, record.get("key_fingerprint"), record.get("key_type")
+            )
             self._prune(now)
             self.version += 1
+
+    @staticmethod
+    def _add_indicator(
+        counter: TopCounter, labels: dict[str, str], key: object, label: object
+    ) -> None:
+        if not isinstance(key, str) or not key:
+            return
+        counter.add(key)
+        if isinstance(label, str) and label:
+            labels[key] = label
+        if len(labels) > counter.max_keys:
+            for stale in [name for name in labels if name not in counter]:
+                del labels[stale]
 
     def _last_window(self, now: float) -> int:
         return sum(
@@ -185,14 +232,25 @@ class AttackStats:
                 "usernames": rows(self._usernames),
                 "passwords": rows(self._passwords, password_label) if password_label else [],
                 "clients": rows(self._clients),
+                "fingerprints": [
+                    {"key": key, "count": count, "client": self._fingerprint_clients.get(key, "")}
+                    for key, count in self._fingerprints.top(top_n)
+                ],
+                "keys": [
+                    {"key": key, "count": count, "type": self._key_types.get(key, "")}
+                    for key, count in self._keys.top(top_n)
+                ],
             }
             return {
                 "total": self.total,
                 "demo_total": self.demo_total,
                 "unique_sources": len(self._sources),
                 "unique_sources_capped": self._sources_capped,
-                "countries": len(self._countries),
+                "countries": len(self._real_countries),
                 "last_60s": self._last_window(now),
+                "auth_methods": {
+                    name: self._methods.get(name, 0) for name in (*AUTH_METHODS, "other")
+                },
                 "top": top,
                 "timeline": timeline,
                 "since": datetime.fromtimestamp(self.started_at, tz=timezone.utc).isoformat(),

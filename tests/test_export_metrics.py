@@ -32,10 +32,28 @@ def _record(**fields):
 
 @pytest.mark.parametrize(
     "payload",
-    ['=HYPERLINK("http://x")', "+cmd|' /C calc'!A0", "-2+3", "@SUM(A1)", "\tx", "\rx"],
+    [
+        '=HYPERLINK("http://x")',
+        "+cmd|' /C calc'!A0",
+        "-2+3",
+        "@SUM(A1)",
+        "\tx",
+        "\rx",
+        # Missing before 2.3.0 (OWASP list): line feed and full-width variants.
+        "\n=1+1",
+        "\uff1dHYPERLINK(1)",
+        "\uff0bcmd",
+        "\uff0d1+1",
+        "\uff20SUM(A1)",
+    ],
 )
 def test_formula_prefixes_are_neutralised(payload):
     assert spreadsheet_safe(payload) == "'" + payload
+
+
+def test_csv_cell_starting_with_a_line_feed_is_neutralised():
+    body = to_csv([{"password": "\n=HYPERLINK(1)"}], ("password",))
+    assert list(csv.reader(io.StringIO(body)))[1] == ["'\n=HYPERLINK(1)"]
 
 
 def test_csv_keeps_numbers_numeric_and_quotes_correctly():
@@ -103,6 +121,8 @@ def test_metrics_exposition(monkeypatch):
     assert 'live_attack_map_events_total{source="honeypot"} 1' in body
     assert 'live_attack_map_events_total{source="demo"} 1' in body
     assert "live_attack_map_connected_clients 1" in body
+    assert 'live_attack_map_auth_attempts_total{method="password"} 2' in body
+    assert 'live_attack_map_auth_attempts_total{method="publickey"} 0' in body
     assert 'live_attack_map_geo_lookups_total{result="hit"}' in body
     assert 'live_attack_map_build_info{version="' in body
     socket.disconnect()

@@ -21,6 +21,10 @@ TEXT_LIMITS = {
     "username": 256,
     "password": 1024,
     "client_version": 256,
+    "auth_method": 16,
+    "hassh": 32,
+    "key_type": 64,
+    "key_fingerprint": 64,
     "country": 128,
     "country_code": 8,
     "city": 128,
@@ -28,10 +32,20 @@ TEXT_LIMITS = {
     "org": 256,
 }
 BOOLEAN_FIELDS = ("success", "demo")
+#: ``country`` values that label an event without naming a real country:
+#: no geodata, a private/reserved address, or a click in the interactive demo.
+UNKNOWN_COUNTRY = "Unknown"
+RESERVED_COUNTRY = "Private / reserved"
+SIMULATED_COUNTRY = "Simulated"
+PLACEHOLDER_COUNTRIES = frozenset({UNKNOWN_COUNTRY, RESERVED_COUNTRY, SIMULATED_COUNTRY})
 #: Extra scalar fields from other sensors are kept, within these bounds.
 MAX_EXTRA_FIELDS = 16
 MAX_EXTRA_TEXT = 256
 _EXTRA_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,31}$")
+#: Shapes of the two tooling indicators; anything else is dropped, not shown.
+_HASSH = re.compile(r"^[0-9a-f]{32}$")
+_KEY_FINGERPRINT = re.compile(r"^SHA256:[A-Za-z0-9+/]{43}$")
+_INDICATOR_PATTERNS = {"hassh": _HASSH, "key_fingerprint": _KEY_FINGERPRINT}
 _RESERVED_KEYS = {"target", "id"}
 
 
@@ -101,6 +115,8 @@ def normalize_record(raw: dict) -> dict:
     """Coerce a log record into the shape the dashboard publishes.
 
     * Known text fields become strings, truncated to :data:`TEXT_LIMITS`.
+    * ``hassh`` (32 lowercase hex digits) and ``key_fingerprint``
+      (``SHA256:`` + 43 base64 characters) survive only in that shape.
     * ``src_port`` becomes an int in 0..65535 or ``None``.
     * ``lat``/``lon`` survive only as a finite, in-range pair; otherwise both
       are dropped so the record is geolocated (or shown unplotted) instead of
@@ -113,6 +129,9 @@ def normalize_record(raw: dict) -> dict:
     for key, limit in TEXT_LIMITS.items():
         if key in raw:
             record[key] = _text(raw[key], limit)
+    for key, pattern in _INDICATOR_PATTERNS.items():
+        if key in record and not pattern.match(record[key]):
+            del record[key]
     if "src_port" in raw:
         record["src_port"] = _port(raw["src_port"])
     for key in BOOLEAN_FIELDS:
@@ -146,3 +165,8 @@ def normalize_record(raw: dict) -> dict:
 
 def has_coordinates(record: dict) -> bool:
     return record.get("lat") is not None and record.get("lon") is not None
+
+
+def is_real_country(country: object) -> bool:
+    """True for a country name, False for empty values and placeholder labels."""
+    return isinstance(country, str) and bool(country) and country not in PLACEHOLDER_COUNTRIES

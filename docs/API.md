@@ -18,7 +18,7 @@ Every response carries `Content-Security-Policy`, `X-Content-Type-Options: nosni
 Liveness probe; never requires authentication.
 
 ```json
-{"status": "ok", "version": "2.2.0", "uptime_seconds": 812.4, "recent_events": 500}
+{"status": "ok", "version": "2.3.0", "uptime_seconds": 812.4, "recent_events": 500}
 ```
 
 ### `GET /api/config`
@@ -27,7 +27,7 @@ Liveness probe; never requires authentication.
 {
   "target": {"lat": 35.6892, "lon": 51.389, "label": "Honeypot"},
   "max_recent": 500,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "interactive": false,
   "demo": false,
   "credentials": "full",
@@ -60,11 +60,14 @@ replayed log history plus live traffic), not just the buffer:
   "unique_sources_capped": false,
   "countries": 64,
   "last_60s": 37,
+  "auth_methods": {"password": 17311, "publickey": 922, "other": 0},
   "top": {
     "countries": [{"key": "China", "count": 4210}],
     "usernames": [{"key": "root", "count": 9120}],
     "passwords": [{"key": "123456", "count": 1022}],
-    "clients": [{"key": "SSH-2.0-Go", "count": 6631}]
+    "clients": [{"key": "SSH-2.0-Go", "count": 6631}],
+    "fingerprints": [{"key": "0a07365cc01fa9fc82608ba4019af499", "count": 6420, "client": "SSH-2.0-Go"}],
+    "keys": [{"key": "SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/abcd", "count": 311, "type": "ssh-rsa"}]
   },
   "timeline": [{"time": "21:14", "count": 41}],
   "since": "2026-12-06T21:00:02.118000+00:00",
@@ -73,6 +76,13 @@ replayed log history plus live traffic), not just the buffer:
 ```
 
 - Top lists hold up to 6 entries; an empty-string key is a blank attempt.
+- `countries` counts real countries only; the placeholders `Unknown`, `Private / reserved`
+  and `Simulated` appear in `top.countries` but not in the total (2.3.0).
+- `fingerprints` ranks HASSH client fingerprints, each with the last client banner seen
+  with it; `keys` ranks public keys offered by attackers (OpenSSH SHA256 fingerprint and
+  key type). Both track up to 1,000 distinct values.
+- `auth_methods` counts attempts per method; records from before 2.3.0 carry no method
+  and count as `password` when they include one.
 - `passwords` keys are masked under `CREDENTIAL_DISPLAY=masked` and the list is empty
   under `hidden`; counts are always exact.
 - `timeline` covers the last 30 minutes, one bucket per UTC minute, oldest first.
@@ -93,11 +103,14 @@ Downloads the newest `N` buffered events (default `MAX_RECENT`) as an attachment
 named `attacks-YYYYMMDDTHHMMSSZ.csv|json`, with `Cache-Control: no-store`.
 
 - Columns / keys: `timestamp, src_ip, src_port, username, password, client_version,
-  country, country_code, city, lat, lon, asn, org, demo, id` (`password` is omitted
-  entirely under `CREDENTIAL_DISPLAY=hidden`).
-- CSV is RFC 4180 UTF-8. Text cells starting with `=`, `+`, `-`, `@`, tab or carriage
-  return are prefixed with `'` so spreadsheets do not evaluate attacker-supplied
-  formulas; numeric cells are left numeric.
+  country, country_code, city, lat, lon, asn, org, demo, id, auth_method, hassh,
+  key_type, key_fingerprint` (`password` is omitted entirely under
+  `CREDENTIAL_DISPLAY=hidden`). The last four were appended in 2.3.0, so earlier
+  column positions are unchanged.
+- CSV is RFC 4180 UTF-8. Text cells starting with `=`, `+`, `-`, `@`, tab, carriage
+  return, line feed or the full-width `＝ ＋ － ＠` are prefixed with `'` so spreadsheets
+  do not evaluate attacker-supplied formulas (OWASP CSV Injection); numeric cells are
+  left numeric.
 - `400` for an unknown `format` or a non-integer `limit`.
 
 ### `GET /metrics`
@@ -109,6 +122,7 @@ Prometheus text format 0.0.4, only when `METRICS_ENABLED=1` (`404` otherwise).
 | `live_attack_map_build_info` | gauge | `version` |
 | `live_attack_map_uptime_seconds` | gauge | |
 | `live_attack_map_events_total` | counter | `source` = `honeypot` / `demo` |
+| `live_attack_map_auth_attempts_total` | counter | `method` = `password` / `publickey` / `other` |
 | `live_attack_map_events_last_minute` | gauge | |
 | `live_attack_map_unique_sources` | gauge | |
 | `live_attack_map_buffered_events` | gauge | |
@@ -158,12 +172,23 @@ The honeypot writes one JSON object per line to `LOG_PATH`:
 | `src_ip` | string | IPv4 or IPv6; IPv4 peers of a dual-stack listener are logged as plain IPv4 |
 | `src_port` | integer | |
 | `username` | string | Up to 256 characters |
-| `password` | string | Up to 1024 characters; bytes that are not valid UTF-8 are written as `\xNN` escapes |
-| `success` | boolean | Always `false`: the honeypot never accepts a login |
+| `auth_method` | string | `password` or `publickey` (2.3.0; absent in older logs) |
+| `password` | string | Password attempts only. Up to 1024 characters; bytes that are not valid UTF-8 are written as `\xNN` escapes |
+| `key_type`, `key_fingerprint` | string | Public-key attempts only: e.g. `ssh-ed25519` and the OpenSSH-style `SHA256:<43 base64 characters>` fingerprint of the offered key. Each key is recorded once per connection |
+| `success` | boolean | Always `false`: the honeypot never accepts a login or a key |
 | `client_version` | string | The client's SSH identification string, up to 256 characters (omitted when unknown) |
+| `hassh` | string | [HASSH](https://github.com/salesforce/hassh) fingerprint of the client: MD5 (32 hex digits) of the key-exchange, encryption, MAC and compression algorithms in its `SSH_MSG_KEXINIT`. It identifies the SSH library or bot behind a connection and, unlike the banner, is hard to fake |
+
+Example lines (illustrative values, not real fingerprints of these tools):
+
+```json
+{"timestamp": "2026-12-07T17:42:10.512000+00:00", "src_ip": "203.0.113.7", "src_port": 51234, "username": "admin", "auth_method": "password", "password": "123456", "success": false, "client_version": "SSH-2.0-Go", "hassh": "0a07365cc01fa9fc82608ba4019af499"}
+{"timestamp": "2026-12-07T17:42:11.002000+00:00", "src_ip": "203.0.113.7", "src_port": 51236, "username": "root", "auth_method": "publickey", "key_type": "ssh-rsa", "key_fingerprint": "SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/abcd", "success": false, "client_version": "SSH-2.0-Go", "hassh": "0a07365cc01fa9fc82608ba4019af499"}
+```
 
 Other sensors may write the same file. The dashboard normalises every record it reads:
-known text fields are truncated to the limits above, `src_port` must be an integer in
+known text fields are truncated to the limits above, `hassh` and `key_fingerprint` are
+dropped unless they have exactly the shape described, `src_port` must be an integer in
 0–65535, `lat`/`lon` survive only as a finite in-range pair, and up to 16 extra scalar
 fields with identifier-like names are passed through. The file itself is never modified.
 

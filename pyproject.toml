@@ -11,7 +11,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Abolfazl Ranjbaran", email = "ranjbaran.ar85@gmail.com" }]
 readme = "README.md"
-keywords = ["honeypot", "attack-map", "threat-intelligence", "ssh", "security", "dashboard", "flask"]
+keywords = ["honeypot", "attack-map", "threat-intelligence", "ssh", "hassh", "security", "dashboard", "flask"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Information Technology",
@@ -22,6 +22,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Security",
     "Topic :: System :: Monitoring",
 ]

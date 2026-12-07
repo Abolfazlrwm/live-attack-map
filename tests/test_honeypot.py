@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import socket
 import threading
 import time
@@ -11,11 +13,16 @@ import pytest
 
 from honeypot.server import (
     BANNER,
+    KEXINIT_LISTS,
     AttackLog,
     ConnectionLimiter,
     FakeSSHServer,
+    build_parser,
+    configure_logging,
     create_listener,
     ensure_host_key,
+    hassh,
+    key_fingerprint,
     log_attack,
     normalize_ip,
     serve,
@@ -80,7 +87,8 @@ def test_truncates_oversized_credentials(tmp_path):
 def test_channel_requests_are_denied():
     server = FakeSSHServer(Path("unused.jsonl"), "8.8.8.8", 2222)
     assert server.check_channel_request("session", 0) != 0
-    assert server.get_allowed_auths("root") == "password"
+    # Offered like a stock OpenSSH server, so bots also reveal their keys.
+    assert server.get_allowed_auths("root") == "publickey,password"
 
 
 def test_non_utf8_password_bytes_are_logged_verbatim(tmp_path):
@@ -224,4 +232,130 @@ def test_real_ssh_client_attempts_are_recorded(honeypot):
     assert (second["username"], second["password"]) == ("root", "\\xffpass")
     assert first["src_ip"] == "127.0.0.1"
     assert first["success"] is False
+    assert first["auth_method"] == "password"
     assert first["client_version"].startswith("SSH-2.0-paramiko")
+
+
+@pytest.fixture
+def quiet_logging():
+    """Apply the honeypot's logging policy and restore the global state afterwards."""
+    root, paramiko_logger = logging.getLogger(), logging.getLogger("paramiko")
+    saved = (root.level, paramiko_logger.level)
+    configure_logging("INFO")
+    yield
+    root.setLevel(saved[0])
+    paramiko_logger.setLevel(saved[1])
+
+
+def _hang_up_after_banner(port: int, count: int) -> None:
+    """What port scanners and banner grabbers do: read the banner, disconnect."""
+    for _ in range(count):
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as conn:
+            assert conn.recv(64).startswith(b"SSH-2.0-")
+
+
+def test_scanner_hang_ups_do_not_flood_the_error_log(honeypot, quiet_logging, caplog):
+    # Regression: paramiko logged every aborted handshake as an ERROR with a
+    # ~20-line traceback, so a sensor's real errors drowned in scanner noise.
+    port, _log_path = honeypot
+    with caplog.at_level(logging.DEBUG, logger="honeypot"):
+        _hang_up_after_banner(port, 3)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not caplog.records:
+            time.sleep(0.05)
+        time.sleep(0.3)
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+    aborted = [r for r in caplog.records if "ended early" in r.getMessage()]
+    assert aborted, "aborted sessions stay visible at DEBUG, one line each"
+    assert all(record.exc_info is None for record in aborted)
+
+
+def test_log_level_option_is_validated():
+    assert build_parser().parse_args(["--log-level", "debug"]).log_level == "DEBUG"
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--log-level", "chatty"])
+
+
+def _kexinit(**lists: list[str]) -> bytes:
+    """Build an SSH_MSG_KEXINIT payload with the given name-lists."""
+    message = paramiko.Message()
+    message.add_byte(bytes([20]))
+    message.add_bytes(b"\x00" * 16)
+    for name in KEXINIT_LISTS:
+        message.add_list(lists.get(name, []))
+    message.add_boolean(False)
+    message.add_int(0)
+    return message.asbytes()
+
+
+def test_hassh_follows_the_published_definition():
+    payload = _kexinit(
+        kex=["curve25519-sha256", "diffie-hellman-group14-sha256"],
+        host_key=["ssh-ed25519"],  # not part of HASSH
+        encryption_c2s=["aes128-ctr"],
+        encryption_s2c=["aes256-ctr"],  # server-to-client lists are excluded
+        mac_c2s=["hmac-sha2-256"],
+        compression_c2s=["none", "zlib@openssh.com"],
+    )
+    expected = hashlib.md5(
+        b"curve25519-sha256,diffie-hellman-group14-sha256;aes128-ctr;hmac-sha2-256;"
+        b"none,zlib@openssh.com",
+        usedforsecurity=False,
+    ).hexdigest()
+    assert hassh(payload) == expected
+
+
+def test_hassh_rejects_other_messages_and_garbage():
+    assert hassh(b"\x15" + _kexinit()[1:]) is None  # not a KEXINIT
+    assert hassh(b"") is None
+    assert hassh(b"\x14" + b"\x00" * 16 + b"\x00\x00\x00\x02\xff\xfe") is None  # not UTF-8
+
+
+class _RecordingClientTransport(paramiko.Transport):
+    """Client transport that keeps the KEXINIT it actually put on the wire."""
+
+    sent_kexinit: bytes | None = None
+
+    def _send_kex_init(self):
+        super()._send_kex_init()
+        if self.sent_kexinit is None:
+            self.sent_kexinit = self.local_kex_init
+
+
+def test_real_client_is_fingerprinted_and_its_keys_are_recorded(honeypot):
+    port, log_path = honeypot
+    key = paramiko.ECDSAKey.generate()
+    transport = _RecordingClientTransport(("127.0.0.1", port))
+    try:
+        transport.start_client(timeout=10)
+        for _ in range(2):  # the same key twice is one recorded attempt
+            with pytest.raises(paramiko.AuthenticationException):
+                transport.auth_publickey("root", key)
+        with pytest.raises(paramiko.AuthenticationException):
+            transport.auth_password("root", "hunter2")
+    finally:
+        transport.close()
+
+    key_attempt, password_attempt = _wait_for_lines(log_path, 2)
+    expected_hassh = hassh(transport.sent_kexinit)
+    assert expected_hassh is not None
+    assert key_attempt["hassh"] == password_attempt["hassh"] == expected_hassh
+    assert key_attempt["auth_method"] == "publickey"
+    assert key_attempt["key_type"] == "ecdsa-sha2-nistp256"
+    assert key_attempt["key_fingerprint"] == key_fingerprint(key) == key.fingerprint
+    assert "password" not in key_attempt
+    assert (password_attempt["auth_method"], password_attempt["password"]) == (
+        "password",
+        "hunter2",
+    )
+
+
+def test_offered_keys_count_toward_the_attempt_cap(tmp_path):
+    log_path = tmp_path / "attacks.jsonl"
+    server = FakeSSHServer(log_path, "8.8.8.8", 2222, max_attempts=2)
+    keys = [paramiko.ECDSAKey.generate() for _ in range(3)]
+    for key in keys:
+        assert server.check_auth_publickey("root", key) == paramiko.AUTH_FAILED
+    assert server.check_auth_password("root", "toor") == paramiko.AUTH_FAILED
+    records = [json.loads(line) for line in log_path.read_text().splitlines()]
+    assert [record["auth_method"] for record in records] == ["publickey", "publickey"]

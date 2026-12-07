@@ -35,7 +35,7 @@ from typing import Protocol
 import requests
 
 from . import __version__
-from .records import coordinate
+from .records import RESERVED_COUNTRY, UNKNOWN_COUNTRY, coordinate
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +50,7 @@ BACKOFF_INITIAL_SECONDS = 30.0
 BACKOFF_MAX_SECONDS = 15 * 60.0
 
 UNKNOWN: dict[str, object] = {
-    "country": "Unknown",
+    "country": UNKNOWN_COUNTRY,
     "country_code": "",
     "city": "",
     "lat": None,
@@ -58,7 +58,7 @@ UNKNOWN: dict[str, object] = {
     "asn": "",
     "org": "",
 }
-RESERVED: dict[str, object] = {**UNKNOWN, "country": "Private / reserved"}
+RESERVED: dict[str, object] = {**UNKNOWN, "country": RESERVED_COUNTRY}
 PROVIDERS = ("ipwhois", "maxmind", "none")
 
 
@@ -104,7 +104,7 @@ def normalize(data: dict[str, object]) -> dict[str, object]:
     if lat is None or lon is None:
         lat = lon = None
     return {
-        "country": _text(data.get("country")) or "Unknown",
+        "country": _text(data.get("country")) or UNKNOWN_COUNTRY,
         "country_code": _text(data.get("country_code"), 8).upper(),
         "city": _text(data.get("city")),
         "lat": lat,

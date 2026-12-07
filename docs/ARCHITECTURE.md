@@ -21,9 +21,19 @@ durable record; the dashboard keeps only bounded in-memory state.
 - `ConnectionLimiter` caps concurrent connections overall (`--max-connections`) and per
   source address (`--max-per-ip`). Over the cap the socket is closed immediately.
 - Each connection runs in its own thread: paramiko performs the SSH handshake with a
-  persistent RSA host key and an OpenSSH banner. `FakeSSHServer` advertises password
-  authentication only, rejects every attempt (at most 6 are recorded per connection)
-  and refuses every channel, so no shell, exec or forwarding is ever possible.
+  persistent RSA host key and an OpenSSH banner. `FakeSSHServer` advertises
+  `publickey,password` like a stock OpenSSH server, rejects every attempt (at most 6 —
+  passwords and distinct keys together — are recorded per connection) and refuses every
+  channel, so no shell, exec or forwarding is ever possible.
+- **Fingerprinting.** `SensorTransport` (a `paramiko.Transport` subclass) copies the
+  client's first `SSH_MSG_KEXINIT` in `_parse_kex_init`, before paramiko discards it at
+  the key switch. `hassh()` parses its name-lists and computes the HASSH fingerprint;
+  offered public keys are fingerprinted OpenSSH-style (`SHA256:…`). The hook relies on a
+  paramiko internal, so a test with a real client compares the server's fingerprint with
+  the KEXINIT bytes that client sent.
+- **Logging.** paramiko reports every aborted handshake (port scans, banner grabs) as an
+  ERROR with a traceback; `configure_logging()` silences it unless `--log-level DEBUG`
+  and the honeypot logs one DEBUG line per aborted session instead.
 - `AttackLog` serialises writes from all threads with one lock and optionally rotates
   by size, logrotate-style (`attacks.jsonl.1`, `.2`, …). A rename that fails (Windows
   file locks) is retried on the next write.
@@ -45,7 +55,10 @@ Vercel entry:
    from the end of the file** (cost independent of log size) and positions the tailer at
    the exact byte where that history ends, so a record written during start-up is
    delivered once — not lost, not duplicated;
-3. start the tail worker (polls once a second; follows rotation and truncation);
+3. start the tail worker (polls once a second; follows rotation and truncation). When
+   the log is renamed away, the tailer first finishes the rotated file — found as
+   `<name>.1` and accepted only if its device and inode match the file it was
+   following — so records written just before a rotation are not lost;
 4. in demo mode, publish `SEED_COUNT` synthetic records from memory and start the
    demo stream;
 5. start the stats broadcaster.
@@ -72,8 +85,9 @@ _publish: enrich (target, keyed id) ─▶ stats.add(raw) ─▶ privacy.apply �
   with an LRU cache (24 h for answers, 5 min for failures) and exponential back-off
   (30 s → 15 min) while the provider is down. Non-public addresses are never sent.
 - **Aggregates** (`stats.py`) count the *raw* event: per-minute buckets (24 h),
-  per-second buckets (last minute), capped top-N counters and a capped unique-source
-  set. Memory stays bounded however much traffic arrives.
+  per-second buckets (last minute), capped top-N counters (including HASSH fingerprints
+  and offered keys), per-method totals and a capped unique-source set. Memory stays
+  bounded however much traffic arrives.
 - **Redaction** (`privacy.py`) produces the public view exactly once; the buffer,
   stream, replay, API and export all use it.
 
@@ -92,6 +106,11 @@ _publish: enrich (target, keyed id) ─▶ stats.add(raw) ─▶ privacy.apply �
 - `js/app.js` wires Leaflet, Chart.js and Socket.IO. One `requestAnimationFrame` loop
   drives every beam, dot and ring; hidden tabs and HOLD start no animations; panels
   render at most once per frame from the server's `stats`.
+- **Origin hotspots** keep one circle per origin (0.1° grid, ≈ city) sized by the square
+  root of its count, for the 400 most recent origins; they are rebuilt from `history` on
+  every (re)connect, so the map shows where attacks come from between beams.
+- **HOLD** freezes the feed and map but parks incoming events (the newest 40, or the
+  reconnect history) and shows them on RESUME.
 - All attacker-controlled text is inserted with `textContent`. The page has no inline
   script or style, so it runs under `script-src 'self'; style-src 'self'`.
 - Third-party code and fonts are vendored (`static/vendor`, verified against

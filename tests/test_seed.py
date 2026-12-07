@@ -89,3 +89,19 @@ def test_seed_script_runs_as_a_plain_script(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert len(log_path.read_text(encoding="utf-8").splitlines()) == 3
+
+
+def test_demo_traffic_includes_fingerprints_and_key_attempts():
+    rng = random.Random(11)
+    records = [make_attack(rng) for _ in range(400)]
+    assert all(len(record["hassh"]) == 32 for record in records)
+    keys = [record for record in records if record["auth_method"] == "publickey"]
+    passwords = [record for record in records if record["auth_method"] == "password"]
+    assert 20 < len(keys) < 120  # about 15 %
+    assert all("password" not in record and record["key_fingerprint"] for record in keys)
+    assert all("password" in record for record in passwords)
+    # The same banner always maps to the same synthetic fingerprint.
+    by_client = {}
+    for record in records:
+        by_client.setdefault(record["client_version"], set()).add(record["hassh"])
+    assert all(len(values) == 1 for values in by_client.values())

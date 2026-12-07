@@ -6,6 +6,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-07
+
+Threat-intelligence and supply-chain release. Every defect below was reproduced on
+2.2.0 before it was fixed and ships with a regression test (docs/AUDIT.md, findings
+32–41). The log format and the APIs only gain fields; nothing is removed or renamed.
+
+### Added
+- **HASSH client fingerprints.** Every attempt records `hassh`, the fingerprint of the
+  client's SSH algorithm preferences. It identifies the library or bot behind an attack
+  across sources and, unlike the banner, is hard to fake. New "Client fingerprints ·
+  HASSH" panel and `top.fingerprints` in `/api/stats`.
+- **Public-key attempts.** The honeypot offers `publickey,password` like a stock OpenSSH
+  server and records each key a bot offers (`auth_method: "publickey"`, `key_type`,
+  OpenSSH-style `key_fingerprint`), once per connection; every key is rejected. New
+  "Offered SSH keys" panel, `top.keys`, and keys in the live feed. Every record now
+  carries `auth_method`.
+- **Origin hotspots** on the map: one marker per origin, sized by attempt count, with a
+  "city, country · N attempts" tooltip. The map no longer goes blank between beams.
+- `live_attack_map_auth_attempts_total{method}` metric, `auth_methods` in `/api/stats`
+  and a Grafana panel for attempts per authentication method.
+- Honeypot `--log-level` option.
+- Container image for every release on `ghcr.io/abolfazlrwm/live-attack-map`
+  (linux/amd64 and linux/arm64) with SBOM and provenance; signed build-provenance
+  attestations for the wheel, sdist and image; opt-in PyPI trusted publishing.
+- Compose: honeypot health check, and log rotation at 100 MB with five backups by default.
+
+### Fixed
+- Records written just before a log rotation were lost: the tailer jumped to the new file
+  without finishing the renamed one (up to one poll interval per rotation).
+- "Countries" counted the placeholders `Unknown`, `Private / reserved` and `Simulated`
+  as countries.
+- paramiko logged every scanner that hung up during the handshake as an ERROR with a
+  ~20-line traceback (45 error lines for two probes), burying real errors.
+- HOLD discarded every event received while it was on; RESUME now shows them.
+- The honeypot leaked a client socket when the SSH transport could not be set up.
+
+### Security
+- CSV export now neutralises the complete OWASP list of formula prefixes: a leading line
+  feed and the full-width `＝ ＋ － ＠` were exported unescaped.
+- GitHub Actions are pinned to full commit SHAs, checkouts no longer persist the job
+  token, workflows are checked with actionlint and shellcheck, and an OpenSSF Scorecard
+  workflow reports supply-chain posture.
+
+### Changed
 - Compose now publishes the sensor and dashboard on loopback by default, with password
   display disabled and source IPs masked. Configure `HONEYPOT_BIND_IP` for remote collection.
 - Monitoring now provisions a sensor-health dashboard and replaces Promtail with Alloy.
@@ -19,6 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `vercel deploy` now uploads an allow-list only (`.vercelignore`). The Vercel CLI does
   not read `.gitignore`, so deploying from a checkout that had run the honeypot uploaded
   its SSH host key (`data/`), attack logs (`logs/`) and `.env` with the demo.
+- Line endings are normalised to LF (`.gitattributes`); pre-commit hooks mirror the CI
+  lint checks. Python 3.15 is listed in the package classifiers.
 
 ## [2.2.0] - 2026-12-06
 

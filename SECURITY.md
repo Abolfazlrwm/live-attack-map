@@ -7,7 +7,8 @@ and a dashboard that displays it. We take reports about both seriously.
 
 | Version | Supported |
 |---|---|
-| 2.2.x | ✅ |
+| 2.3.x | ✅ |
+| 2.2.x | security fixes only |
 | < 2.2 | ❌ — please upgrade |
 
 ## Reporting a vulnerability
@@ -32,14 +33,29 @@ an attacker who already controls the host or the attack log file.
 
 ## Hardening summary
 
-- The honeypot only completes the SSH handshake and records password attempts; channel
-  requests are refused, attempts per connection and connections per source are capped.
+- The honeypot only completes the SSH handshake and records password and public-key
+  attempts (every one is rejected); channel requests are refused, attempts per connection
+  and connections per source are capped.
 - The dashboard serves every asset itself under a strict Content-Security-Policy and
   inserts attacker-controlled text with `textContent` only.
 - Optional HTTP Basic authentication protects the page, API, export, metrics and
   Socket.IO; `CREDENTIAL_DISPLAY` and `MASK_SOURCE_IPS` redact before data leaves the
   server; `GEO_PROVIDER=maxmind|none` keeps attacker addresses on the host.
 - Dependencies are locked, audited with pip-audit in CI and updated by Dependabot;
-  CodeQL analyses every change.
+  CodeQL analyses every change; GitHub Actions are pinned to commit SHAs and an OpenSSF
+  Scorecard workflow tracks supply-chain posture.
+
+## Verifying a release
+
+From 2.3.0, release artifacts carry signed [build provenance](https://slsa.dev/) created
+by the release workflow (Sigstore, no long-lived keys). With the GitHub CLI:
+
+```bash
+gh attestation verify live_attack_map-2.3.0-py3-none-any.whl -R Abolfazlrwm/live-attack-map
+gh attestation verify oci://ghcr.io/abolfazlrwm/live-attack-map:2.3.0 -R Abolfazlrwm/live-attack-map
+```
+
+A successful verification proves the file or image was built by this repository's
+release workflow from the tagged commit.
 
 Deployment guidance: [docs/OPERATIONS.md](docs/OPERATIONS.md).

@@ -1,0 +1,27 @@
+# Run the same fast checks as CI before every commit:
+#   pip install pre-commit && pre-commit install
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+        exclude: ^dashboard/static/vendor/
+      - id: end-of-file-fixer
+        exclude: ^dashboard/static/vendor/
+      - id: trailing-whitespace
+        exclude: ^dashboard/static/vendor/
+      - id: mixed-line-ending
+        args: [--fix=lf]
+        exclude: ^dashboard/static/vendor/
+      - id: check-merge-conflict
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: [--maxkb=600]

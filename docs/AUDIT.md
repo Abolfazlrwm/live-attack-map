@@ -62,3 +62,45 @@ commit carries a regression test. Severity: **H** high, **M** medium, **L** low.
 
 The Render demo (`live-attack-map-demo.onrender.com`) reported version 1.0.1 at audit
 time: it is not redeployed from `main` automatically and needs a manual deploy.
+
+---
+
+# Engineering audit — v2.2.0 → v2.3.0
+
+Audit of `main` at `09a18fc` (v2.2.0 plus the monitoring and Vercel fixes), December
+2026. As before, each defect was reproduced on the unmodified code (script and numbers
+below) before the fix, and each fix commit adds a regression test.
+
+| # | Sev | Finding (evidence on 2.2.0) | Resolution |
+|---|---|---|---|
+| 32 | H | **Records lost at every log rotation.** The tailer opens the log per poll; a record appended after the last poll and renamed away with the file was never read. Repro: append `{n:1}`, rename to `.1`, create the new file with `{n:2}` → delivered `[2]` | Tailer finishes the rotated file (`<name>.1`, matched by device + inode) before following the new one |
+| 33 | M | **"Countries" counted placeholders.** `Unknown`, `Private / reserved` and `Simulated` were counted: three placeholder events → "3 countries"; a LAN-only install showed 1 | Distinct real countries only; placeholders stay in the top list |
+| 34 | M | **Sensor log flooded by scanners.** paramiko logs each aborted handshake as ERROR with a ~20-line traceback: 2 banner-grab probes → 45 error lines | paramiko silenced below `--log-level DEBUG`; one DEBUG line per aborted session |
+| 35 | M | **HOLD lost events.** Events (and reconnect history) received while held were dropped from feed and map for good | Parked (bounded) and shown on RESUME |
+| 36 | M | **CSV injection guard incomplete.** Leading line feed and full-width `＝ ＋ － ＠` (OWASP list) were exported unescaped | Full OWASP prefix list |
+| 37 | M | **Unpinned CI actions; token persisted.** All actions referenced by moving tags; `actions/checkout` left the job token in `.git/config` | SHA pins with version comments (Dependabot-maintained), `persist-credentials: false`, Scorecard |
+| 38 | L | Client socket leaked when the SSH transport could not be set up | Always closed in `_serve_client` |
+| 39 | L | CI script `id -u \| grep -qx 1000` races under `pipefail` (shellcheck SC2337), plus an unused loop variable | Direct comparison; actionlint + shellcheck in CI |
+| 40 | L | Compose honeypot: no health check, attack log unbounded | Banner health probe; rotation 100 MB × 5 |
+| 41 | L | Mixed CRLF/LF in `CHANGELOG.md` and `app.css`, `LICENSE` without final newline; docs and badge said Python 3.10–3.14 while CI tested 3.15 | `.gitattributes` (LF; vendored files byte-exact), pre-commit hooks, docs corrected |
+
+## Capability gaps closed
+
+| Gap | Why it mattered | Added |
+|---|---|---|
+| Attack tooling invisible | Banners are trivially spoofed; one botnet looks like thousands of unrelated addresses | HASSH fingerprint per connection (KEXINIT captured before paramiko discards it), ranked with the banner seen |
+| Key-based bots invisible | Only `password` was offered, so bots that carry keys moved on unrecorded | `publickey,password` offered like OpenSSH; each offered key recorded by SHA256 fingerprint, always rejected |
+| Map empty between beams | The map showed only the last four seconds | Origin hotspots sized by volume, rebuilt from history |
+| Releases unverifiable, no image | Users had to build locally and could not verify artifacts | Multi-arch GHCR image with SBOM; Sigstore-signed provenance for wheel, sdist and image; opt-in PyPI trusted publishing |
+
+## Verification
+
+- `pytest`: 199 passed, 1 skipped (IPv6 unavailable on the Windows audit host), 9
+  browser tests run separately; coverage gate unchanged (≥ 90 %).
+- `node --test`: 23 passed. Playwright (Edge): 9 passed, including HOLD, hotspots and
+  the new panels under the strict CSP.
+- Fingerprints are validated end to end: a real paramiko client's transmitted KEXINIT is
+  captured client-side and its HASSH compared with the server's record; key fingerprints
+  are compared with paramiko's own `PKey.fingerprint`.
+- `ruff`, `actionlint` 1.7.12 with shellcheck, pre-commit (all hooks), `docker compose
+  config` for both Compose files.

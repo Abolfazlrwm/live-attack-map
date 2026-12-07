@@ -4,10 +4,11 @@
 
 [![CI](https://github.com/Abolfazlrwm/live-attack-map/actions/workflows/ci.yml/badge.svg)](https://github.com/Abolfazlrwm/live-attack-map/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/Abolfazlrwm/live-attack-map/actions/workflows/codeql.yml/badge.svg)](https://github.com/Abolfazlrwm/live-attack-map/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Abolfazlrwm/live-attack-map/badge)](https://scorecard.dev/viewer/?uri=github.com/Abolfazlrwm/live-attack-map)
 [![Live demo](https://img.shields.io/badge/🔴_LIVE_demo-live--attack--map.vercel.app-E25D50?style=flat&labelColor=1a1b26)](https://live-attack-map.vercel.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%E2%80%933.14-blue.svg)](pyproject.toml)
-[![Docker](https://img.shields.io/badge/Docker-ready-2496ED.svg)](docker-compose.yml)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%E2%80%933.15-blue.svg)](pyproject.toml)
+[![Container image](https://img.shields.io/badge/ghcr.io-amd64%20%7C%20arm64-2496ED.svg)](https://github.com/Abolfazlrwm/live-attack-map/pkgs/container/live-attack-map)
 
 > A fake SSH honeypot that records **real** brute-force attempts from the internet
 > and streams them to a **real-time animated world map** — with exact statistics,
@@ -36,9 +37,15 @@
   password (byte-exact, even when it is not valid UTF-8) and the client's SSH
   banner (`client_version`, e.g. `SSH-2.0-Go`). It never grants access, opens a
   shell or runs a command.
-- **Live dashboard** — animated attack beams, a 30-minute per-minute timeline,
-  threat-pressure gauge, top countries / usernames / passwords / SSH clients and a
-  live feed. Counters and charts come from server-side aggregates over every
+- **Fingerprints the tooling, not just the traffic** — each connection gets a
+  [HASSH](https://github.com/salesforce/hassh) fingerprint of the client's SSH algorithm
+  preferences (unlike the banner, hard to fake), and public keys that bots offer are
+  recorded by their OpenSSH `SHA256:` fingerprint. Both are ranked on the dashboard, so
+  one botnet shows up as one fingerprint however many addresses it uses.
+- **Live dashboard** — animated attack beams, persistent origin hotspots sized by
+  volume, a 30-minute per-minute timeline, threat-pressure gauge, top countries /
+  usernames / passwords / SSH clients / fingerprints / offered keys and a live feed
+  (HOLD freezes it without losing events). Counters and charts come from server-side aggregates over every
   event, not from the browser's buffer.
 - **Privacy and security controls** — optional login, password masking or
   hiding, source-address masking, a strict Content-Security-Policy, self-hosted
@@ -51,7 +58,11 @@
   neutralised) and scrape **Prometheus metrics** into the bundled
   Prometheus/Grafana/Loki stack.
 - **Operator-friendly honeypot** — per-IP connection caps, IPv6/dual-stack
-  listening, opt-in log rotation with retention, clean shutdown on `SIGTERM`.
+  listening, log rotation with retention (on by default in Compose), a health check,
+  a quiet log (no traceback per port scan), clean shutdown on `SIGTERM`.
+- **Verifiable supply chain** — multi-arch container images on GHCR with SBOM, signed
+  build provenance for every release artifact, SHA-pinned CI actions and an OpenSSF
+  Scorecard.
 - **Demo mode** for showcases: synthetic traffic, clearly badged as demo data and
   never written to the attack log; map clicks launch rate-limited simulated attacks.
 
@@ -86,6 +97,18 @@ only, hides passwords, masks source addresses and enables demo events. Set `SEED
 for real-only data. To accept SSH connections from outside this host, explicitly set
 `HONEYPOT_BIND_IP` to the sensor interface address. These are Compose defaults; direct
 Python and wheel installs still use the application defaults in the table below.
+
+### Pre-built image
+
+Every release is published as a multi-arch image (linux/amd64, linux/arm64):
+
+```bash
+docker pull ghcr.io/abolfazlrwm/live-attack-map:latest
+gh attestation verify oci://ghcr.io/abolfazlrwm/live-attack-map:latest -R Abolfazlrwm/live-attack-map
+```
+
+To use it with Compose, replace `build: .` with
+`image: ghcr.io/abolfazlrwm/live-attack-map:<version>` in both services.
 
 ### Manual — Linux / macOS
 
@@ -168,6 +191,9 @@ Booleans accept `1/0`, `true/false`, `yes/no`, `on/off`.
 | `--timeout` | `20` | Seconds per connection (banner, auth and session) |
 | `--max-log-mb` | `0` | Rotate the log at this size (`0` = never) |
 | `--log-backups` | `5` | Rotated files kept; the oldest is deleted beyond this |
+| `--log-level` | `INFO` | Diagnostic output; `DEBUG` also shows each aborted handshake and paramiko's own log |
+
+Compose runs the honeypot with `--max-log-mb 100 --log-backups 5` (about 600 MB at most).
 
 ## Security and privacy
 
@@ -219,10 +245,12 @@ Each attempt is one JSON line in the honeypot log:
 
 ```json
 {"timestamp": "2026-12-06T17:42:10.512000+00:00", "src_ip": "203.0.113.7", "src_port": 51234,
- "username": "admin", "password": "123456", "success": false, "client_version": "SSH-2.0-Go"}
+ "username": "admin", "auth_method": "password", "password": "123456", "success": false,
+ "client_version": "SSH-2.0-Go", "hassh": "0a07365cc01fa9fc82608ba4019af499"}
 ```
 
-The dashboard adds `country`, `country_code`, `city`, `lat`, `lon`, `asn`, `org`, an
+Public-key attempts carry `"auth_method": "publickey"`, `key_type` and `key_fingerprint`
+instead of `password`. The dashboard adds `country`, `country_code`, `city`, `lat`, `lon`, `asn`, `org`, an
 event `id` and the map `target` in memory; the log file is never modified. Full
 reference: [docs/API.md](docs/API.md).
 
@@ -256,14 +284,16 @@ make coverage        # with a 90% floor (CI enforces it)
 make test-js         # node --test: pure client logic
 make audit           # pip-audit on the locked dependencies
 pip install -e ".[e2e]" && python -m playwright install chromium
-make test-e2e        # browser tests: strict-CSP run, auth, offline mode, export
+make test-e2e        # browser tests: strict-CSP run, auth, offline mode, export, HOLD
+pre-commit install   # ruff and hygiene checks before every commit
 ```
 
 Browser assets are vendored from pinned npm releases with
 `python tools/vendor_assets.py`, which verifies each tarball's registry integrity and
 records SHA-256 digests in `dashboard/static/vendor/MANIFEST.json`; a test fails if a
-vendored file drifts. CI runs the test suite on Python 3.10–3.14 and every other check
-above once, plus a clean wheel install, a Docker smoke test and CodeQL analysis. See
+vendored file drifts. CI runs the test suite on Python 3.10–3.15 and every other check
+above once, plus actionlint, a clean wheel install, Docker smoke tests of both services,
+a Compose monitoring integration test, CodeQL and OpenSSF Scorecard. See
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Architecture and project layout
@@ -279,7 +309,7 @@ graph LR
 ```
 
 ```text
-honeypot/server.py        SSH honeypot: handshake, credential capture, limits, rotation
+honeypot/server.py        SSH honeypot: handshake, credential/key capture, HASSH, limits, rotation
 dashboard/app.py          Flask + Socket.IO app: routes, stream, background workers
 dashboard/config.py       validated settings from environment variables
 dashboard/tailer.py       rotation-safe JSONL follower with exact start-up hand-over
@@ -336,6 +366,8 @@ approximate and is not attribution: addresses are shared, reassigned and spoofed
 - [x] Attack timeline chart
 - [x] CSV / JSON export of attack data
 - [x] Offline geolocation and an offline basemap
+- [x] HASSH client fingerprints and offered public keys
+- [x] Origin hotspots on the map
 - [ ] Telegram / email / webhook alerting on new attackers
 - [ ] Additional fake services (HTTP, FTP, Telnet)
 - [ ] Attack origin heatmap (time-of-day analysis)

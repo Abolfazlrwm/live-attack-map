@@ -41,6 +41,66 @@ def test_tailer_resets_after_rotation(tmp_path):
     assert json.loads(lines[0]) == {"new": True}
 
 
+def _numbers(lines):
+    return [json.loads(line)["n"] for line in lines]
+
+
+def test_records_written_just_before_rotation_are_not_lost(tmp_path):
+    # Regression: a record appended after the last poll and then rotated away
+    # (rename to .1, new file created) was never delivered.
+    path = tmp_path / "attacks.jsonl"
+    path.write_text('{"n": 0}\n', encoding="utf-8")
+    tailer = LogTailer(path)
+    tailer.prime(10)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"n": 1}\n{"n": 2}\n')
+    path.replace(tmp_path / "attacks.jsonl.1")
+    path.write_text('{"n": 3}\n', encoding="utf-8")
+
+    assert _numbers(tailer.read_new_lines()) == [1, 2, 3]
+    assert tailer.read_new_lines() == []
+
+
+def test_partial_record_is_completed_from_the_rotated_file(tmp_path):
+    path = tmp_path / "attacks.jsonl"
+    path.write_text('{"n": 1}\n{"n": ', encoding="utf-8")
+    tailer = LogTailer(path, start_at_end=False)
+    assert _numbers(tailer.read_new_lines()) == [1]
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write("2}\n")
+    path.replace(tmp_path / "attacks.jsonl.1")
+    path.write_text('{"n": 3}\n', encoding="utf-8")
+
+    assert _numbers(tailer.read_new_lines()) == [2, 3]
+
+
+def test_rotated_file_is_finished_while_the_new_one_does_not_exist_yet(tmp_path):
+    path = tmp_path / "attacks.jsonl"
+    path.write_text('{"n": 0}\n', encoding="utf-8")
+    tailer = LogTailer(path)
+    tailer.prime(10)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write('{"n": 1}\n')
+    path.replace(tmp_path / "attacks.jsonl.1")
+
+    assert _numbers(tailer.read_new_lines()) == [1]
+    path.write_text('{"n": 2}\n', encoding="utf-8")
+    assert _numbers(tailer.read_new_lines()) == [2]
+
+
+def test_an_unrelated_backup_file_is_never_replayed(tmp_path):
+    # Only the file that was actually followed (same device and inode) counts.
+    path = tmp_path / "attacks.jsonl"
+    path.write_text('{"n": 0}\n', encoding="utf-8")
+    tailer = LogTailer(path)
+    tailer.prime(10)
+    path.unlink()
+    (tmp_path / "attacks.jsonl.1").write_text('{"n": 99}\n', encoding="utf-8")
+    path.write_text('{"n": 1}\n', encoding="utf-8")
+
+    assert _numbers(tailer.read_new_lines()) == [1]
+
+
 def test_tailer_resets_after_truncation(tmp_path):
     path = tmp_path / "attacks.jsonl"
     path.write_text('{"old": true}\n', encoding="utf-8")
