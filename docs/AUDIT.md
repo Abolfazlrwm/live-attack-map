@@ -104,3 +104,18 @@ below) before the fix, and each fix commit adds a regression test.
   are compared with paramiko's own `PKey.fingerprint`.
 - `ruff`, `actionlint` 1.7.12 with shellcheck, pre-commit (all hooks), `docker compose
   config` for both Compose files.
+
+## Post-release findings (2.3.1)
+
+The first OpenSSF Scorecard run on `main` (added in 2.3.0) reported:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 42 | M | Declared lower bounds admitted vulnerable releases: `pip-audit` on `flask==3.0`, `paramiko==3.4`, `requests==2.31` → 10 findings (5 advisories) | Bounds raised to patched releases; CI audits the bounds; consistency tests |
+| 43 | L | Docker base image followed a moving tag | Pinned by multi-arch digest |
+| 44 | L | CodeQL `py/mixed-returns` in the Compose test helper | Explicit raise |
+
+Remaining Scorecard items are process or policy decisions rather than code defects:
+pip commands in CI are version- but not hash-pinned, there is no CII Best Practices
+badge, changes are merged without a second reviewer (single maintainer), and no fuzzing
+service is integrated (property-based tests cover the parsers instead).
