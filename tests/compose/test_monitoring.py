@@ -153,7 +153,7 @@ class ComposeTests(unittest.TestCase):
                 except (URLError, TimeoutError, ConnectionError):
                     pass  # the service may still be starting
                 time.sleep(2)
-            self.fail(f"timed out waiting for {description}")
+            raise self.failureException(f"timed out waiting for {description}")
 
         dashboard = eventually(
             lambda: get("/api/dashboards/uid/lam-sensor-health"), "provisioned panels"
