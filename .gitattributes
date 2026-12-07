@@ -1,0 +1,9 @@
+# Normalise line endings in the repository to LF on every platform; files that
+# arrived with CRLF produced mixed endings and noisy diffs.
+* text=auto eol=lf
+*.png binary
+*.gif binary
+*.woff2 binary
+*.mmdb binary
+# Vendored files are byte-exact copies verified by SHA-256 (MANIFEST.json).
+dashboard/static/vendor/** -text
