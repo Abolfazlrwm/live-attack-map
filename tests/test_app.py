@@ -11,6 +11,7 @@ from dashboard import __version__
 from dashboard import app as app_module
 from dashboard.app import app, socketio
 from dashboard.geo import UNKNOWN
+from dashboard.records import parse_timestamp as parse_ts
 from dashboard.tailer import LogTailer
 
 
@@ -452,3 +453,78 @@ def test_tooling_indicators_flow_to_stats_and_export():
     header, *rows = csv_text.splitlines()
     assert header.endswith("auth_method,hassh,key_type,key_fingerprint")
     assert rows[-1].endswith(f"publickey,{fingerprint},ssh-ed25519,{key}")
+
+
+@pytest.fixture
+def poll_demo(monkeypatch):
+    """The dashboard as the serverless entry runs it: poll stream + demo schedule."""
+    monkeypatch.setenv("SEED_DEMO", "1")
+    monkeypatch.setattr(
+        app_module,
+        "settings",
+        app_module.Settings.from_env(
+            {"STREAM_MODE": "poll", "SEED_SPREAD": "10", "SEED_DRIP_SECONDS": "5"}
+        ),
+    )
+    monkeypatch.setattr(app_module, "_demo_published_until", None)
+
+
+def test_poll_demo_backfills_then_publishes_only_new_scheduled_events(poll_demo):
+    now = 1_796_000_000.0
+    assert app_module.publish_scheduled_demo(now) == pytest.approx(120, abs=1)  # 10 min / 5 s
+    assert app_module.publish_scheduled_demo(now) == 0  # nothing new
+    assert app_module.publish_scheduled_demo(now + 60) == pytest.approx(12, abs=1)
+    with app_module._recent_lock:
+        stamps = [parse_ts(record["timestamp"]) for record in app_module._recent]
+    assert stamps == sorted(stamps)
+    # Idle for longer than the window: catch up with the window only, not hours.
+    published = app_module.publish_scheduled_demo(now + 3 * 3600)
+    assert published == pytest.approx(120, abs=1)
+
+
+def test_poll_demo_events_get_the_same_id_in_every_instance(poll_demo):
+    now = 1_796_000_000.0
+    app_module.publish_scheduled_demo(now)
+    with app_module._recent_lock:
+        first = [record["id"] for record in app_module._recent]
+    # A second "instance": fresh buffer, same clock -> same events, same ids.
+    with app_module._recent_lock:
+        app_module._recent.clear()
+    app_module._demo_published_until = None
+    app_module.publish_scheduled_demo(now)
+    with app_module._recent_lock:
+        assert [record["id"] for record in app_module._recent] == first
+
+
+def test_attacks_since_returns_only_newer_events(poll_demo):
+    client = app.test_client()
+    old = _record(timestamp="2026-12-07T10:00:00+00:00", username="old")
+    new = _record(timestamp="2026-12-07T10:00:05+00:00", username="new")
+    app_module.queue_record(old)
+    app_module.queue_record(new)
+    rows = client.get("/api/attacks?since=2026-12-07T10:00:05Z").get_json()
+    assert [row["username"] for row in rows] == ["new"]
+    assert client.get("/api/attacks?since=yesterday").status_code == 400
+
+
+def test_config_reports_the_stream_mode(poll_demo):
+    assert app.test_client().get("/api/config").get_json()["stream"] == "poll"
+
+
+def test_simulate_endpoint_returns_the_created_event(poll_demo):
+    client = app.test_client()
+    created = client.post("/api/simulate", json={"lat": 10.5, "lon": -20.25})
+    assert created.status_code == 201
+    record = created.get_json()
+    assert (record["lat"], record["lon"], record["country"]) == (10.5, -20.25, "Simulated")
+    assert record["id"]
+    again = client.post("/api/simulate", json={"lat": 1, "lon": 1})
+    assert again.status_code == 429  # one launch per client per 1.2 s
+    assert again.headers["Retry-After"] == "2"
+    assert client.post("/api/simulate", json={"lat": 99, "lon": 0}).status_code in (400, 429)
+    assert client.post("/api/simulate", data="lat=1").status_code in (400, 429)
+
+
+def test_simulate_endpoint_is_absent_outside_demo_mode(monkeypatch):
+    monkeypatch.setenv("SEED_DEMO", "0")
+    assert app.test_client().post("/api/simulate", json={"lat": 1, "lon": 1}).status_code == 404

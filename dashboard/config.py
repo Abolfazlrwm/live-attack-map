@@ -21,6 +21,7 @@ TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 BASEMAPS = ("tiles", "offline")
+STREAM_MODES = ("socketio", "poll")
 MIN_PASSWORD_LENGTH = 8
 
 
@@ -169,6 +170,9 @@ class Settings:
     metrics_enabled: bool = False
     #: "tiles" (Esri, falls back to the built-in map if unreachable) or "offline".
     basemap: str = "tiles"
+    #: How browsers receive events: "socketio" (push; needs one long-lived
+    #: process) or "poll" (stateless REST polling for serverless hosts).
+    stream_mode: str = "socketio"
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Settings:
@@ -227,6 +231,7 @@ class Settings:
             geoip_asn_db=Path(asn_db) if asn_db else None,
             metrics_enabled=env.flag("METRICS_ENABLED", default=False),
             basemap=env.choice("BASEMAP", cls.basemap, BASEMAPS),
+            stream_mode=env.choice("STREAM_MODE", cls.stream_mode, STREAM_MODES),
         )
 
     def __repr__(self) -> str:
