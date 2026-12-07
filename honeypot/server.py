@@ -3,9 +3,20 @@
 Speaks a real SSH handshake (via paramiko) and records every authentication
 attempt as a JSON line in the shared log file.
 
+Besides the credentials, each record carries two indicators that identify
+attack tooling rather than one connection:
+
+* ``hassh`` — the HASSH fingerprint of the client: MD5 over the key-exchange,
+  encryption, MAC and compression algorithms its ``SSH_MSG_KEXINIT`` offers.
+  Unlike the self-reported banner (``client_version``) it is hard to spoof
+  and stays the same for every bot built on the same SSH library.
+* ``key_fingerprint`` — for public-key attempts, the OpenSSH-style SHA256
+  fingerprint of the offered key. Botnets reuse their keys across victims.
+
 Safety boundary: this server never opens a shell, forwards a channel, executes
 a command, reads a host file, or makes an outbound request on behalf of an
-attacker. It only performs the SSH handshake and records credential attempts.
+attacker. It only performs the SSH handshake and records credential attempts;
+every password and every key is rejected.
 
 Usage:
     python -m honeypot.server --host 0.0.0.0 --port 2222
@@ -16,7 +27,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
+import hashlib
 import ipaddress
 import json
 import logging
@@ -39,6 +52,20 @@ MAX_PASSWORD_LENGTH = 1024
 MAX_CLIENT_VERSION_LENGTH = 256
 ACCEPT_POLL_SECONDS = 1.0
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
+MSG_KEXINIT = 20
+#: Name-lists in SSH_MSG_KEXINIT (RFC 4253, section 7.1), in wire order.
+KEXINIT_LISTS = (
+    "kex",
+    "host_key",
+    "encryption_c2s",
+    "encryption_s2c",
+    "mac_c2s",
+    "mac_s2c",
+    "compression_c2s",
+    "compression_s2c",
+    "language_c2s",
+    "language_s2c",
+)
 
 
 def configure_logging(level: str = "INFO") -> None:
@@ -85,6 +112,53 @@ def normalize_ip(value: str) -> str:
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
         return str(address.ipv4_mapped)
     return str(address)
+
+
+def hassh(kexinit: bytes) -> str | None:
+    """HASSH fingerprint of a client's ``SSH_MSG_KEXINIT`` payload, or None.
+
+    ``kexinit`` starts with the message number (20), followed by the 16-byte
+    cookie and ten name-lists. HASSH (Salesforce, 2018) is the MD5 of
+    ``kex;encryption_c2s;mac_c2s;compression_c2s``: the client's algorithm
+    preferences, which identify the SSH library or bot behind a connection.
+    MD5 is the published definition of the fingerprint, not a security control.
+    """
+    message = paramiko.Message(kexinit)
+    try:
+        if message.get_byte() != bytes([MSG_KEXINIT]):
+            return None
+        message.get_bytes(16)  # cookie
+        lists = dict(zip(KEXINIT_LISTS, (message.get_list() for _ in KEXINIT_LISTS), strict=True))
+    except (ValueError, IndexError):  # truncated or non-UTF-8 name-lists
+        return None
+    algorithms = ";".join(
+        ",".join(lists[name]) for name in ("kex", "encryption_c2s", "mac_c2s", "compression_c2s")
+    )
+    return hashlib.md5(algorithms.encode("utf-8"), usedforsecurity=False).hexdigest()
+
+
+def key_fingerprint(key: paramiko.PKey) -> str:
+    """OpenSSH-style fingerprint of a public key: ``SHA256:<base64, no padding>``."""
+    digest = hashlib.sha256(key.asbytes()).digest()
+    return "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
+
+
+class SensorTransport(paramiko.Transport):
+    """A paramiko Transport that keeps the client's first KEXINIT for fingerprinting.
+
+    paramiko discards the peer's KEXINIT once the keys are switched, before
+    authentication starts, and offers no public hook for it. The override
+    copies the payload and then hands over to paramiko unchanged; the
+    fingerprint is taken even when negotiation later fails. A test with a
+    real SSH client guards this against paramiko changing its internals.
+    """
+
+    client_kexinit: bytes | None = None
+
+    def _parse_kex_init(self, m: paramiko.Message) -> None:
+        if self.server_mode and self.client_kexinit is None:
+            self.client_kexinit = bytes([MSG_KEXINIT]) + m.asbytes()
+        super()._parse_kex_init(m)
 
 
 def ensure_host_key(path: Path = HOST_KEY_PATH) -> paramiko.RSAKey:
@@ -212,7 +286,13 @@ class ConnectionLimiter:
 
 
 class FakeSSHServer(paramiko.ServerInterface):
-    """Rejects every auth attempt while recording it as an attack event."""
+    """Rejects every auth attempt while recording it as an attack event.
+
+    Both password and public-key authentication are offered, as on a stock
+    OpenSSH server, so bots that try keys first reveal which keys they carry.
+    Each distinct key is recorded once per connection, and keys count toward
+    ``max_attempts`` like passwords.
+    """
 
     def __init__(
         self,
@@ -231,35 +311,61 @@ class FakeSSHServer(paramiko.ServerInterface):
         self.attempts = 0
         self.transport = transport
         self.attack_log = attack_log or AttackLog(log_path)
+        self._offered_keys: set[str] = set()
+        self._hassh: str | None = None
 
     def client_version(self) -> str:
         """The client's SSH identification string (``SSH-2.0-...``), if known."""
         version = getattr(self.transport, "remote_version", "") or ""
         return credential_text(version, MAX_CLIENT_VERSION_LENGTH)
 
-    def check_auth_password(self, username: str, password: str):
-        if self.attempts >= self.max_attempts:
-            return paramiko.AUTH_FAILED
-        self.attempts += 1
+    def client_hassh(self) -> str | None:
+        """The client's HASSH fingerprint, computed once per connection."""
+        if self._hassh is None:
+            kexinit = getattr(self.transport, "client_kexinit", None)
+            if kexinit:
+                self._hassh = hassh(kexinit)
+        return self._hassh
+
+    def _record(self, username: object, method: str, **fields: object) -> None:
         record = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "src_ip": self.src_ip,
             "src_port": self.src_port,
             "username": credential_text(username, MAX_USERNAME_LENGTH),
-            "password": credential_text(password, MAX_PASSWORD_LENGTH),
+            "auth_method": method,
+            **fields,
             "success": False,
         }
         client_version = self.client_version()
         if client_version:
             record["client_version"] = client_version
+        fingerprint = self.client_hassh()
+        if fingerprint:
+            record["hassh"] = fingerprint
         self.attack_log.write(record)
+
+    def check_auth_password(self, username: str, password: str):
+        if self.attempts >= self.max_attempts:
+            return paramiko.AUTH_FAILED
+        self.attempts += 1
+        self._record(username, "password", password=credential_text(password, MAX_PASSWORD_LENGTH))
+        return paramiko.AUTH_FAILED
+
+    def check_auth_publickey(self, username: str, key: paramiko.PKey):
+        fingerprint = key_fingerprint(key)
+        if self.attempts >= self.max_attempts or fingerprint in self._offered_keys:
+            return paramiko.AUTH_FAILED
+        self.attempts += 1
+        self._offered_keys.add(fingerprint)
+        self._record(username, "publickey", key_type=key.get_name(), key_fingerprint=fingerprint)
         return paramiko.AUTH_FAILED
 
     def check_channel_request(self, kind: str, chanid: int):
         return paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
 
     def get_allowed_auths(self, username: str):
-        return "password"
+        return "publickey,password"
 
 
 def handle_client(
@@ -271,7 +377,7 @@ def handle_client(
     timeout: float = 20.0,
     attack_log: AttackLog | None = None,
 ) -> None:
-    transport = paramiko.Transport(conn)
+    transport = SensorTransport(conn)
     transport.local_version = BANNER
     transport.add_server_key(host_key)
     transport.banner_timeout = timeout
