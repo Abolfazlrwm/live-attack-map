@@ -114,6 +114,7 @@ The first OpenSSF Scorecard run on `main` (added in 2.3.0) reported:
 | 42 | M | Declared lower bounds admitted vulnerable releases: `pip-audit` on `flask==3.0`, `paramiko==3.4`, `requests==2.31` → 10 findings (5 advisories) | Bounds raised to patched releases; CI audits the bounds; consistency tests |
 | 43 | L | Docker base image followed a moving tag | Pinned by multi-arch digest |
 | 44 | L | CodeQL `py/mixed-returns` in the Compose test helper | Explicit raise |
+| 45 | M | **Found by the new Hypothesis suite:** on Python 3.10 a NUL byte in an SSH username or password made `csv.writer` raise, so every `/api/export?format=csv` failed with 500 while the record was buffered (reproduced on CPython 3.10.21) | NUL exported as `\x00`; regression test |
 
 Remaining Scorecard items are process or policy decisions rather than code defects:
 pip commands in CI are version- but not hash-pinned, there is no CII Best Practices

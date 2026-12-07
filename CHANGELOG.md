@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   that satisfied the previous bounds. CI now audits the lowest allowed versions too.
 - The Docker base image is pinned by digest.
 
+### Fixed
+- On Python 3.10, one SSH attempt with a NUL byte in the username or password made
+  every CSV export fail with HTTP 500 (`csv` cannot write NUL there) while the record
+  was buffered. NUL is now exported as `\x00`. Found by the new property-based tests.
+
 ### Tests
 - Property-based tests (Hypothesis) for record normalisation, HASSH parsing, CSV export,
   secret masking, the log tailer and the aggregates.
