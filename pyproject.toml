@@ -26,11 +26,14 @@ classifiers = [
     "Topic :: Security",
     "Topic :: System :: Monitoring",
 ]
+# Lower bounds exclude releases with known vulnerabilities (Flask < 3.1.3:
+# CVE-2026-27205; paramiko <= 4.0.0: CVE-2026-44405; requests < 2.33.0:
+# CVE-2024-35195, CVE-2024-47081, CVE-2026-25645). Tested pins: requirements-lock.txt.
 dependencies = [
-    "flask>=3.0",
+    "flask>=3.1.3",
     "flask-socketio>=5.3",
-    "paramiko>=3.4",
-    "requests>=2.31",
+    "paramiko>=5.0",
+    "requests>=2.33.0",
 ]
 
 [project.optional-dependencies]

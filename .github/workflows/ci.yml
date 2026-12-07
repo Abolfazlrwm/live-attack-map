@@ -100,6 +100,13 @@ jobs:
       - run: python -m pip install pip-audit
       - name: Audit the locked runtime dependencies
         run: pip-audit -r requirements-lock.txt --strict
+      - name: Audit the oldest versions requirements.txt still allows
+        # `pip install live-attack-map` keeps an already-installed release that
+        # satisfies the lower bound, so the bounds themselves must be safe.
+        run: |
+          sed -n 's/>=/==/p' requirements.txt > /tmp/floors.txt
+          cat /tmp/floors.txt
+          pip-audit -r /tmp/floors.txt --no-deps --disable-pip --strict
 
   package:
     runs-on: ubuntu-latest
