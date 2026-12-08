@@ -47,17 +47,32 @@ an attacker who already controls the host or the attack log file.
 
 ## Verifying a release
 
-From 2.3.0, release artifacts carry signed [build provenance](https://slsa.dev/) created
-by the release workflow (Sigstore, no long-lived keys). With the GitHub CLI:
+From 2.3.0, release artifacts carry signed [build provenance](https://slsa.dev/).
+Checking only the repository does not require a particular workflow or release tag.
+To check v2.4.2, run the following in Bash with an authenticated GitHub CLI, in a new
+empty directory. The expected source commit below is pinned rather than inferred from
+the downloaded file. For another release, substitute its tag and a commit you trust.
 
 ```bash
-gh attestation verify live_attack_map-2.3.0-py3-none-any.whl -R Abolfazlrwm/live-attack-map
-gh attestation verify oci://ghcr.io/abolfazlrwm/live-attack-map:2.3.0 -R Abolfazlrwm/live-attack-map
+repo=Abolfazlrwm/live-attack-map
+tag=v2.4.2
+commit=135997ebda71a61098189b4513c74d92b310aa3e
+bundle="live-attack-map-$tag.intoto.jsonl"
+policy=(--repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml"
+        --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners)
+gh release download "$tag" --repo "$repo" --pattern '*.whl' --pattern '*.tar.gz' --pattern "$bundle"
+gh attestation verify "live_attack_map-${tag#v}-py3-none-any.whl" --bundle "$bundle" "${policy[@]}"
+gh attestation verify "live_attack_map-${tag#v}.tar.gz" --bundle "$bundle" "${policy[@]}"
+gh attestation verify "oci://ghcr.io/abolfazlrwm/live-attack-map:${tag#v}" "${policy[@]}"
 ```
 
-A successful verification proves the file or image was built by this repository's
-release workflow from the tagged commit. From 2.4.2 the same signed provenance is also
-attached to each GitHub release as `live-attack-map-vX.Y.Z.intoto.jsonl`.
+All three commands must succeed. This verifies the artifacts' digests against a signed
+statement with the expected repository, signer, source ref and commit. It does not
+certify the code as vulnerability-free or prove a bit-for-bit rebuild. If the verifier
+cannot initialize its trust root, verification is **inconclusive**, not a pass.
+The [read-only verification workflow](.github/workflows/verify-release.yml) performs
+these checks on published artifacts without installing them; its manual run resolves the
+requested tag against GitHub at verification time.
 
 ## Testing untrusted input
 
