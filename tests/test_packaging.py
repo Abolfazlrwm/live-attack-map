@@ -52,3 +52,30 @@ def test_locked_versions_satisfy_the_lower_bounds():
             locked.setdefault(match.group(1).lower(), match.group(2))
     for name, floor in _floors((ROOT / "requirements.txt").read_text(encoding="utf-8")).items():
         assert _version(locked[name]) >= _version(floor), name
+
+
+def test_lock_audit_reads_every_pin_whatever_its_marker():
+    from tools.audit_locks import parse_pins
+
+    text = """filelock==4.1.0 ; python_full_version < '3.11' \\
+    --hash=sha256:aaa
+filelock==4.3.3 ; python_full_version >= '3.11' \\
+    --hash=sha256:bbb
+    # via cachecontrol
+Flask==3.1.3 \\
+    --hash=sha256:ccc
+"""
+    assert parse_pins(text) == [
+        ("filelock", "4.1.0", "python_full_version < '3.11'"),
+        ("filelock", "4.3.3", "python_full_version >= '3.11'"),
+        ("flask", "3.1.3", ""),
+    ]
+
+
+def test_every_lock_line_with_a_pin_is_parsed():
+    from tools.audit_locks import parse_pins
+
+    for name in ("requirements-lock.txt", "requirements-dev-lock.txt"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        expected = len(re.findall(r"^[A-Za-z0-9][A-Za-z0-9._-]*==", text, re.M))
+        assert len(parse_pins(text)) == expected, name

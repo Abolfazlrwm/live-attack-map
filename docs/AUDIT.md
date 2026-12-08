@@ -126,3 +126,12 @@ service is integrated (property-based tests cover the parsers instead).
 | # | Sev | Finding | Resolution |
 |---|---|---|---|
 | 46 | H | **The live Vercel demo reconnected continuously.** Browser test against production 2.3.1: Socket.IO long-polls that reached another serverless instance failed with "unknown sid" (HTTP 400): 18 failed requests and 9 reconnects in 30 s, first `LINK LIVE` after 17 s; instances also served different random demo data | `STREAM_MODE=poll` (default of the Vercel entry): REST polling, `POST /api/simulate`, deterministic clock-driven demo schedule with instance-independent ids |
+
+## Supply-chain follow-up (2.4.1)
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| 47 | M | 17 installs (CI, release, Dockerfile) pinned versions but not hashes; actionlint was fetched with `bash <(curl …)` | Universal hash-pinned locks, `--require-hashes` everywhere, actionlint from a hash-pinned wheel |
+| 48 | M | The first universal dev lock pinned `filelock==4.1.0` for Python 3.10 only (44 OSV advisories; fixed releases need 3.11). pip-audit, which evaluates markers for the running interpreter, could not see it | pip-audit (its only consumer) excluded on 3.10; `tools/audit_locks.py` audits every pin of every marker branch in CI |
+| 49 | L | CI parsed a local JSON response with `curl … \| python3 -c`, reported by Scorecard as download-then-run | `jq` |
+

@@ -6,6 +6,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-08
+
+Supply-chain release; no functional change.
+
+### Security
+- Every dependency is installed hash-verified: `requirements-lock.txt` is now a universal,
+  SHA-256-pinned lock (same versions as 2.4.0), and the new `requirements-dev-lock.txt`
+  pins the test, lint, audit and build tools. The Docker image, CI and the release
+  workflow install with `pip install --require-hashes`; `make lock` regenerates both.
+- `tools/audit_locks.py` checks every pin of both locks against OSV for every Python
+  version, not only the interpreter running the audit. It caught a vulnerable `filelock`
+  that the universal dev lock pinned for Python 3.10 only (44 advisories); pip-audit is
+  no longer installed on 3.10, where it is never run.
+- actionlint is installed from a hash-pinned wheel instead of a download-and-run script.
+
+### Changed
+- The README no longer links the Render demo, which is not redeployed from `main` and
+  still served 1.0.1; the Vercel demo deploys from `main` automatically, and pull
+  requests get preview deployments with demo data.
+
 ## [2.4.0] - 2026-12-07
 
 ### Fixed

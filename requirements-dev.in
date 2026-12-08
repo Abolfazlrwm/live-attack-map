@@ -5,7 +5,9 @@ pytest
 pytest-cov
 hypothesis
 ruff
-pip-audit
+# Only the >= 3.11 jobs run audits; on 3.10 its cache stack would need an old,
+# advisory-laden filelock (the patched releases require 3.11).
+pip-audit ; python_version >= "3.11"
 build
 playwright
 actionlint-py
