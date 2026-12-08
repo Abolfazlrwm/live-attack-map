@@ -67,9 +67,17 @@ jobs:
           path: dist/
 
       - name: Attest build provenance of the wheel and sdist
+        id: provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
+
+      - name: Attach the signed provenance to the release assets
+        # The same Sigstore bundle `gh attestation verify` checks, as a file next to
+        # the artifacts (in-toto/SLSA consumers and OpenSSF Scorecard look for it there).
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: cp "$BUNDLE" "dist/live-attack-map-${GITHUB_REF_NAME}.intoto.jsonl"
 
       - name: Extract release notes from the changelog
         run: |

@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-08
+
+### Security
+- Coverage-guided fuzzing: `fuzz/fuzz_untrusted_input.py` (Atheris/libFuzzer) exercises
+  HASSH parsing of arbitrary KEXINIT bytes, record normalisation and CSV export against
+  their invariants; CI fuzzes for 90 seconds on every change (1.7 million inputs in a
+  local 40-second run, no findings). Atheris is hash-pinned in the dev lock.
+- Releases now carry their signed SLSA provenance as an asset
+  (`live-attack-map-vX.Y.Z.intoto.jsonl`), next to the attestation in GitHub's store.
+
 ## [2.4.1] - 2026-12-08
 
 Supply-chain release; no functional change.
