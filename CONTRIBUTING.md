@@ -69,6 +69,7 @@ CodeQL.
    matches the version, runs the tests, builds and smoke-tests the wheel, attests its
    provenance, publishes the GitHub release with the changelog section as notes, and
    pushes the multi-arch image to GHCR.
+   The Vercel demo needs no step: merging to `main` deploys it automatically.
 4. Optional PyPI publishing: add a trusted publisher on PyPI for this repository
    (workflow `release.yml`, environment `pypi`) and set the repository variable
    `PYPI_PUBLISH=true`. No token is stored.
