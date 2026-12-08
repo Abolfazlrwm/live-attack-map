@@ -121,7 +121,7 @@ To use it with Compose, replace `build: .` with
 ```bash
 git clone https://github.com/Abolfazlrwm/live-attack-map.git && cd live-attack-map
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt -c requirements-lock.txt
+pip install --require-hashes -r requirements-lock.txt
 python -m honeypot.server --port 2222 &
 SEED_DEMO=1 python -m dashboard.app
 ```
@@ -131,7 +131,7 @@ SEED_DEMO=1 python -m dashboard.app
 ```powershell
 git clone https://github.com/Abolfazlrwm/live-attack-map.git; cd live-attack-map
 python -m venv .venv; .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt -c requirements-lock.txt
+pip install --require-hashes -r requirements-lock.txt
 Start-Process python -ArgumentList "-m","honeypot.server","--port","2222"
 $env:SEED_DEMO = "1"; python -m dashboard.app
 ```
@@ -284,14 +284,14 @@ and data already in Loki are not changed automatically.
 ## Development
 
 ```bash
-pip install -r requirements.txt -c requirements-lock.txt
-pip install -e ".[dev]"
+make install-dev     # hash-pinned runtime + dev tools, then the package (editable)
 make lint            # ruff check + format check
 make test            # pytest (unit, integration, a real SSH handshake over TCP)
 make coverage        # with a 90% floor (CI enforces it)
 make test-js         # node --test: pure client logic
-make audit           # pip-audit on the locked dependencies
-pip install -e ".[e2e]" && python -m playwright install chromium
+make audit           # pip-audit on the hash-pinned lock
+make lock            # regenerate both lock files with uv
+python -m playwright install chromium
 make test-e2e        # browser tests: strict-CSP run, auth, offline mode, export, HOLD
 pre-commit install   # ruff and hygiene checks before every commit
 ```
