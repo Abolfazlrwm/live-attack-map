@@ -292,6 +292,7 @@ make lock            # regenerate both lock files with uv
 python -m playwright install chromium
 make test-e2e        # browser tests: strict-CSP run, auth, offline mode, export, HOLD
 pre-commit install   # ruff and hygiene checks before every commit
+python fuzz/fuzz_untrusted_input.py -max_total_time=60 fuzz/corpus   # Linux, CPython 3.12-3.14
 ```
 
 Browser assets are vendored from pinned npm releases with

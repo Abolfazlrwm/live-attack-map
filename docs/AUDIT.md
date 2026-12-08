@@ -135,3 +135,9 @@ service is integrated (property-based tests cover the parsers instead).
 | 48 | M | The first universal dev lock pinned `filelock==4.1.0` for Python 3.10 only (44 OSV advisories; fixed releases need 3.11). pip-audit, which evaluates markers for the running interpreter, could not see it | pip-audit (its only consumer) excluded on 3.10; `tools/audit_locks.py` audits every pin of every marker branch in CI |
 | 49 | L | CI parsed a local JSON response with `curl … \| python3 -c`, reported by Scorecard as download-then-run | `jq` |
 
+## Assurance additions (2.4.2)
+
+| Area | Before | After |
+|---|---|---|
+| Fuzzing | Hypothesis properties only | Atheris coverage-guided fuzzing of HASSH parsing, record normalisation and CSV export in CI (90 s per change); 1.76 M inputs locally without a finding |
+| Release signatures | Provenance only in GitHub's attestation store | Signed SLSA provenance attached to each release (`.intoto.jsonl`); provenance for 2.3.0-2.4.1 added from the attestation store |

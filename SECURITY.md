@@ -56,6 +56,13 @@ gh attestation verify oci://ghcr.io/abolfazlrwm/live-attack-map:2.3.0 -R Abolfaz
 ```
 
 A successful verification proves the file or image was built by this repository's
-release workflow from the tagged commit.
+release workflow from the tagged commit. From 2.4.2 the same signed provenance is also
+attached to each GitHub release as `live-attack-map-vX.Y.Z.intoto.jsonl`.
+
+## Testing untrusted input
+
+Every parser that sees attacker-controlled data (the client KEXINIT, log records, CSV
+cells) has Hypothesis property tests and an Atheris fuzz target
+(`fuzz/fuzz_untrusted_input.py`) that CI runs on every change.
 
 Deployment guidance: [docs/OPERATIONS.md](docs/OPERATIONS.md).
