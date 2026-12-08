@@ -70,10 +70,8 @@
 
 **[▶ live-attack-map.vercel.app](https://live-attack-map.vercel.app)** — the dashboard
 in demo mode (synthetic traffic), deployed automatically from `main` through the Vercel
-GitHub integration; every pull request gets its own preview deployment. Click anywhere on the map to launch a simulated
-attack from that spot. The same demo also runs on Render at
-[live-attack-map-demo.onrender.com](https://live-attack-map-demo.onrender.com) (free
-plan: it sleeps when idle, and the first visit wakes it in about 30 seconds).
+GitHub integration; every pull request gets its own preview deployment. Click anywhere
+on the map to launch a simulated attack from that spot.
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Abolfazlrwm/live-attack-map)
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FAbolfazlrwm%2Flive-attack-map&env=SEED_DEMO&project-name=live-attack-map&repository-name=live-attack-map)
