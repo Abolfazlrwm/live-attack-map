@@ -64,6 +64,10 @@ CodeQL.
 - Update `CHANGELOG.md` under **Unreleased** for user-visible changes.
 - Include a screenshot when the UI changes.
 
+For an independent security or release review, start with the [evidence worksheet](docs/OPENSSF.md).
+Record what you verified in the PR, including the commit and any limitations. Independent
+approval must come from another reviewer; an automated check or self-merge is not a substitute.
+
 ## Releases (maintainers)
 
 1. Move the **Unreleased** entries into a new `## [X.Y.Z] - YYYY-MM-DD` section.
