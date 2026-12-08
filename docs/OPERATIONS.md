@@ -162,7 +162,11 @@ Useful alerts: `live_attack_map_geo_provider_suspended == 1` (geolocation down),
 - **Vercel** (`api/index.py`, `vercel.json`) runs the dashboard as a serverless
   function with `STREAM_MODE=poll`: requests may reach any instance, so the page polls the
   REST API instead of holding a Socket.IO session, and every instance publishes the same
-  clock-driven demo schedule. Set `SEED_DEMO=1` for the production environment.
+  clock-driven demo schedule. Set `SEED_DEMO=1` for the production and preview environments.
+  The project is connected to the GitHub repository: every push to `main` deploys to
+  production and every pull request gets a preview URL (posted on the PR). Manual
+  `vercel deploy --prod` remains possible and uses the same `.vercelignore` allow-list;
+  roll back with `vercel rollback <deployment>` or Instant Rollback in the dashboard.
   `vercel deploy` uploads only the files allow-listed in `.vercelignore` (the CLI does not
   read `.gitignore`), so a checkout that has run the honeypot never ships its SSH host
   key, attack logs or `.env`.

@@ -69,7 +69,8 @@
 ## Live demo
 
 **[▶ live-attack-map.vercel.app](https://live-attack-map.vercel.app)** — the dashboard
-in demo mode (synthetic traffic). Click anywhere on the map to launch a simulated
+in demo mode (synthetic traffic), deployed automatically from `main` through the Vercel
+GitHub integration; every pull request gets its own preview deployment. Click anywhere on the map to launch a simulated
 attack from that spot. The same demo also runs on Render at
 [live-attack-map-demo.onrender.com](https://live-attack-map-demo.onrender.com) (free
 plan: it sleeps when idle, and the first visit wakes it in about 30 seconds).
