@@ -1,0 +1,11 @@
+# Tools for tests, linting, audits and builds (CI and local development).
+# Compiled with hashes into requirements-dev-lock.txt; see that file's header.
+-r requirements.txt
+pytest
+pytest-cov
+hypothesis
+ruff
+pip-audit
+build
+playwright
+actionlint-py

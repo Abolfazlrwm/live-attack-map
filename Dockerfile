@@ -9,9 +9,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Exact versions from the lockfile: rebuilding the same commit gives the same image.
-COPY requirements.txt requirements-lock.txt ./
-RUN pip install -r requirements.txt -c requirements-lock.txt
+# Exact, hash-verified versions from the lockfile: rebuilding the same commit gives
+# the same dependencies, and a tampered distribution fails the build.
+COPY requirements-lock.txt ./
+RUN pip install --require-hashes --no-deps -r requirements-lock.txt
 
 COPY . .
 

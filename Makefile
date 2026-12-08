@@ -1,10 +1,15 @@
-.PHONY: install install-dev run-honeypot run-dashboard seed test test-js test-e2e coverage lint format audit vendor docker-build docker-up
+.PHONY: install install-dev lock run-honeypot run-dashboard seed test test-js test-e2e coverage lint format audit vendor docker-build docker-up
 
 install:
-	pip install -r requirements.txt -c requirements-lock.txt
+	pip install --require-hashes -r requirements-lock.txt
 
-install-dev: install
-	pip install -e ".[dev]"
+install-dev:
+	pip install --require-hashes -r requirements-dev-lock.txt
+	pip install --no-deps -e .
+
+lock:
+	uv pip compile requirements.txt --universal --python-version 3.10 --generate-hashes --no-header -o requirements-lock.txt
+	uv pip compile requirements-dev.in --universal --python-version 3.10 --generate-hashes --no-header -c requirements-lock.txt -o requirements-dev-lock.txt
 
 run-honeypot:
 	python -m honeypot.server
@@ -36,7 +41,7 @@ format:
 	ruff check --fix .
 
 audit:
-	pip-audit -r requirements-lock.txt --strict
+	pip-audit -r requirements-lock.txt --require-hashes --disable-pip --strict
 
 vendor:
 	python tools/vendor_assets.py

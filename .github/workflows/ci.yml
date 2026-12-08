@@ -22,15 +22,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install "ruff>=0.15"
+      - name: Install the hash-pinned tools
+        run: python -m pip install --require-hashes -r requirements-dev-lock.txt
       - name: Lint
         run: ruff check .
       - name: Check formatting
         run: ruff format --check .
-      - name: Lint GitHub workflows (actionlint)
-        run: |
-          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
-          ./actionlint -color
+      - name: Lint GitHub workflows (actionlint + the runner's shellcheck)
+        run: actionlint -color
 
   test:
     runs-on: ubuntu-latest
@@ -46,11 +45,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - name: Install dependencies (locked versions)
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt -c requirements-lock.txt
-          pip install pytest pytest-cov hypothesis
+      - name: Install dependencies (hash-pinned)
+        run: python -m pip install --require-hashes -r requirements-dev-lock.txt
       - name: Test
         run: pytest -v --cov=dashboard --cov=honeypot --cov-report=term-missing --cov-fail-under=90
 
@@ -79,11 +75,9 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install dependencies and Chromium
+      - name: Install dependencies (hash-pinned) and Chromium
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt -c requirements-lock.txt
-          pip install pytest playwright
+          python -m pip install --require-hashes -r requirements-dev-lock.txt
           python -m playwright install --with-deps chromium
       - name: Browser tests
         run: pytest -m e2e tests/e2e -v
@@ -97,9 +91,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install pip-audit
+      - name: Install the hash-pinned tools
+        run: python -m pip install --require-hashes -r requirements-dev-lock.txt
       - name: Audit the locked runtime dependencies
-        run: pip-audit -r requirements-lock.txt --strict
+        run: pip-audit -r requirements-lock.txt --require-hashes --disable-pip --strict
       - name: Audit the oldest versions requirements.txt still allows
         # `pip install live-attack-map` keeps an already-installed release that
         # satisfies the lower bound, so the bounds themselves must be safe.
@@ -119,12 +114,13 @@ jobs:
           python-version: "3.12"
       - name: Build sdist and wheel
         run: |
-          python -m pip install --upgrade build
+          python -m pip install --require-hashes -r requirements-dev-lock.txt
           python -m build
       - name: Install the wheel in a clean environment and serve the page
         run: |
           python -m venv /tmp/wheel-env
-          /tmp/wheel-env/bin/pip install dist/*.whl -c requirements-lock.txt
+          /tmp/wheel-env/bin/pip install --require-hashes -r requirements-lock.txt
+          /tmp/wheel-env/bin/pip install --no-deps dist/*.whl
           cd /tmp
           /tmp/wheel-env/bin/python - <<'PY'
           import re

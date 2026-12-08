@@ -8,13 +8,12 @@ welcome. For anything larger than a small fix, please open an issue first.
 ```bash
 git clone https://github.com/Abolfazlrwm/live-attack-map.git && cd live-attack-map
 python -m venv .venv && source .venv/bin/activate     # Windows: .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt -c requirements-lock.txt
-pip install -e ".[dev]"
+make install-dev                               # hash-pinned runtime + tools, then the package
 pip install pre-commit && pre-commit install   # ruff and hygiene checks on every commit
 ```
 
-Node.js 22+ runs the client unit tests; Playwright runs the browser tests
-(`pip install -e ".[e2e]" && python -m playwright install chromium`).
+Node.js 22+ runs the client unit tests; Playwright (already in the dev lock) runs the
+browser tests after `python -m playwright install chromium`.
 
 ## Before you open a pull request
 
@@ -50,8 +49,11 @@ CodeQL.
   password or key.
 - **Workflows.** Pin new actions to a full commit SHA with the version in a comment, give
   each job only the permissions it needs, and keep `actionlint` clean.
-- **Dependencies.** Add them to `requirements.txt` (range) and regenerate
-  `requirements-lock.txt` (see its header). Explain why the dependency is needed.
+- **Dependencies.** Add runtime dependencies to `requirements.txt` (range) and tools to
+  `requirements-dev.in`, then run `make lock` (uv) to regenerate the hash-pinned
+  `requirements-lock.txt` and `requirements-dev-lock.txt`. Every install in CI, the
+  Docker image and the release uses `--require-hashes`. Explain why the dependency is
+  needed.
 
 ## Commits and pull requests
 
