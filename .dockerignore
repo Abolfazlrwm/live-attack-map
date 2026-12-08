@@ -20,3 +20,5 @@ assets/
 dist/
 build/
 *.egg-info/
+fuzz/
+.scratch/

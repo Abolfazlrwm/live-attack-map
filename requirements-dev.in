@@ -11,3 +11,5 @@ pip-audit ; python_version >= "3.11"
 build
 playwright
 actionlint-py
+# Coverage-guided fuzzing (fuzz/); wheels exist for Linux x86-64, CPython 3.12-3.14.
+atheris ; sys_platform == "linux" and platform_machine == "x86_64" and python_version >= "3.12" and python_version < "3.15"

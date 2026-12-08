@@ -32,7 +32,8 @@ CodeQL.
 
 - **Tests first for bugs.** Reproduce the problem in a test that fails on `main`, then fix it.
 - **Parsers get properties.** Code that reads untrusted input also gets a Hypothesis
-  property in `tests/test_properties.py` (it must never raise and its output must stay bounded).
+  property in `tests/test_properties.py` (it must never raise and its output must stay
+  bounded) and a target in `fuzz/fuzz_untrusted_input.py`, which CI fuzzes with Atheris.
 - **Untrusted input everywhere.** Usernames, passwords, client banners and anything read
   from the attack log are attacker-controlled. Insert text in the browser with
   `textContent` only (a test rejects `innerHTML` and similar sinks), and never log
