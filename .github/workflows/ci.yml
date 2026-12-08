@@ -95,6 +95,10 @@ jobs:
         run: python -m pip install --require-hashes -r requirements-dev-lock.txt
       - name: Audit the locked runtime dependencies
         run: pip-audit -r requirements-lock.txt --require-hashes --disable-pip --strict
+      - name: Audit every pin of both locks, for every Python (OSV)
+        # pip-audit only sees what this interpreter would install; the universal
+        # locks also pin versions used on other Python versions.
+        run: python tools/audit_locks.py requirements-lock.txt requirements-dev-lock.txt
       - name: Audit the oldest versions requirements.txt still allows
         # `pip install live-attack-map` keeps an already-installed release that
         # satisfies the lower bound, so the bounds themselves must be safe.
@@ -153,7 +157,7 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8080/healthz
-          total=$(curl -fsS http://127.0.0.1:8080/api/stats | python3 -c "import json,sys; print(json.load(sys.stdin)['total'])")
+          total=$(curl -fsS http://127.0.0.1:8080/api/stats | jq -r .total)
           echo "demo events: $total"
           test "$total" -ge 60
           curl -fsSI http://127.0.0.1:8080/ | grep -i "content-security-policy"
