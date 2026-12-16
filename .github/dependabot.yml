@@ -4,6 +4,11 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # Test patch-level updates to related steps together. Keep major changes separate.
+    groups:
+      action-patches:
+        patterns: ["*"]
+        update-types: ["patch"]
   # Keeps requirements.txt ranges and the requirements-lock.txt pins current.
   - package-ecosystem: pip
     directory: "/"
