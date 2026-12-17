@@ -999,9 +999,9 @@ hypothesis==6.170.33 ; python_full_version >= '3.11' \
     --hash=sha256:fd6f8b81395b9fbd10d390a9e230e31381e4d1cd95bdbbdd02fb4cb81e65b51b \
     --hash=sha256:ff034b4ab77131e8f5b85f88b429a87b99ad7be9c0d9572fb9283ebbaf6958b1
     # via -r requirements-dev.in
-idna==3.21 \
-    --hash=sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb \
-    --hash=sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7
+idna==3.22 \
+    --hash=sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed \
+    --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
     # via
     #   -c requirements-lock.txt
     #   requests
