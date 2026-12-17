@@ -1,0 +1,52 @@
+name: Verify published release
+
+# Consumer-side check: fetch artifacts as distributed, not from a build workspace.
+# No checkout, installation of the package, signing token, or publishing permissions.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published vX.Y.Z tag with a provenance bundle (v2.4.2 or newer)'
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - '.github/workflows/verify-release.yml'
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Use a known release to exercise edits to this workflow before merging.
+      TAG: ${{ inputs.tag || 'v2.4.2' }}
+    steps:
+      - name: Verify both distributions and the public container against the release policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected vX.Y.Z'; exit 1; }
+          cd "$RUNNER_TEMP"
+          work=$(mktemp -d)
+          cd "$work"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+          policy=(--repo "$GITHUB_REPOSITORY"
+                  --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"
+                  --source-ref "refs/tags/$TAG" --source-digest "$sha"
+                  --deny-self-hosted-runners)
+          version=${TAG#v}
+          bundle="live-attack-map-$TAG.intoto.jsonl"
+          wheel="live_attack_map-$version-py3-none-any.whl"
+          sdist="live_attack_map-$version.tar.gz"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "$wheel" --pattern "$sdist" --pattern "$bundle"
+          for file in "$wheel" "$sdist"; do
+            gh attestation verify "$file" --bundle "$bundle" "${policy[@]}"
+          done
+          gh attestation verify "oci://ghcr.io/${GITHUB_REPOSITORY,,}:$version" "${policy[@]}"
+          printf 'Verified wheel, sdist and container for %s at %s.\n' "$TAG" "$sha" >> "$GITHUB_STEP_SUMMARY"

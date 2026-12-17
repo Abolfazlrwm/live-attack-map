@@ -381,6 +381,8 @@ approximate and is not attribution: addresses are shared, reassigned and spoofed
 
 ## Contributing and license
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Released under the
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). For a security or
+release review, use the [OpenSSF evidence worksheet](docs/OPENSSF.md) and the
+[artifact verification commands](SECURITY.md#verifying-a-release). Released under the
 [MIT License](LICENSE) © 2026 [Abolfazlrwm](https://github.com/Abolfazlrwm). Bundled
 third-party assets keep their own licenses (see `dashboard/static/vendor/`).
