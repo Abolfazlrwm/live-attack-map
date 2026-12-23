@@ -764,9 +764,9 @@ python-engineio==4.15.3 \
     --hash=sha256:c68ffc88051cefa525ba86a075397c58d49c3a447fc776ff4cd46ab54669b4e1 \
     --hash=sha256:d088b1aebf02b6359a59e8cf53f7f27b1adcdb5f2303cd86f1c1691f5da30a9d
     # via python-socketio
-python-socketio==5.19.1 \
-    --hash=sha256:8b5d9a5aea96b5a49fa60052bcc3fa209a3a5fe322d6b097a5f26d53d23f450f \
-    --hash=sha256:e89c43430d3e01d3705b773aed9b83fc2beca939d2e81ff0c5cd5bb50cf1a7b3
+python-socketio==5.20.0 \
+    --hash=sha256:095733dc7d6812ca26befdcaba3972c54c882675fd2bfc428cc6e66bbbe38194 \
+    --hash=sha256:e4237184d9c0b528583f78efac9192c4597b9e8aba9c516a546635241dc4e73c
     # via flask-socketio
 requests==2.34.2 \
     --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0 \
