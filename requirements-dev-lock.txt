@@ -1574,9 +1574,9 @@ ruff==0.17.8 \
     --hash=sha256:e38042321446dd24bd5204cab6aac498f01565ee4710d84c0ffaa1bc092a8a24 \
     --hash=sha256:fa99ad7d33d49ef792889959f9916ca37cf4ad87f5b796a36ab0dbd3c31c1e40
     # via -r requirements-dev.in
-simple-websocket==1.1.0 \
-    --hash=sha256:4af6069630a38ed6c561010f0e11a5bc0d4ca569b36306eb257cd9a192497c8c \
-    --hash=sha256:7939234e7aa067c534abdab3a9ed933ec9ce4691b0713c78acb195560aa52ae4
+simple-websocket==1.3.1 \
+    --hash=sha256:2677e5cb6046e77772aa4b286a6fafb05cadbcf62f260b9115d62990ee866682 \
+    --hash=sha256:a9ff26fcd55d345dbccb74549ce7f42d3d2699899f89f9868bdc61befeab1b2b
     # via
     #   -c requirements-lock.txt
     #   python-engineio
