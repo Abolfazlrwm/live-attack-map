@@ -1530,9 +1530,9 @@ pytest-cov==7.1.0 \
     --hash=sha256:30674f2b5f6351aa09702a9c8c364f6a01c27aae0c1366ae8016160d1efc56b2 \
     --hash=sha256:a0461110b7865f9a271aa1b51e516c9a95de9d696734a2f71e3e78f46e1d4678
     # via -r requirements-dev.in
-python-engineio==4.15.3 \
-    --hash=sha256:c68ffc88051cefa525ba86a075397c58d49c3a447fc776ff4cd46ab54669b4e1 \
-    --hash=sha256:d088b1aebf02b6359a59e8cf53f7f27b1adcdb5f2303cd86f1c1691f5da30a9d
+python-engineio==4.16.1 \
+    --hash=sha256:19294e869a77ae6c982943807c5216b806e5fc1e46ec5420607ff4b564897e71 \
+    --hash=sha256:e660612f445d0a7dc379f7191c010ba0e8eba0536d6cd5f062b71a0471b3f0de
     # via
     #   -c requirements-lock.txt
     #   python-socketio
